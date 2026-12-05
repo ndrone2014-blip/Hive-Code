@@ -272,6 +272,7 @@ async def send_message(cid: uuid.UUID, body: ChatIn, request: Request, user: Use
                     first, rest = task.result()
                 except ProviderError as e:
                     log.warning("provider %s stream failed: %s", p.name, e)
+                    registry.note_failure(p.name, e)
                     errors.append(e)
                     continue
                 except StopAsyncIteration:

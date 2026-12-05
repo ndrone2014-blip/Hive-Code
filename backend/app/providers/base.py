@@ -1,7 +1,7 @@
 """AI provider abstraction.
 
-Gemini, OpenRouter, Groq and Ollama all expose an OpenAI-compatible
-`/chat/completions` endpoint, so one well-tested client covers all four. Each
+Every supported provider (see `catalog.py`) exposes an OpenAI-compatible
+`/chat/completions` endpoint, so one well-tested client covers them all. Each
 provider still gets its own name, base URL, models, headers and health check.
 """
 
@@ -17,8 +17,7 @@ import httpx
 
 log = logging.getLogger("hive.providers")
 
-PROVIDER_NAMES = ("gemini", "openrouter", "groq", "ollama")
-PROVIDER_LABELS = {"gemini": "Google Gemini", "openrouter": "OpenRouter", "groq": "Groq", "ollama": "Ollama"}
+from app.providers.catalog import CATALOG, PROVIDER_LABELS, PROVIDER_NAMES  # noqa: F401  (re-exported)
 
 
 class ProviderError(Exception):
@@ -36,6 +35,8 @@ class ProviderError(Exception):
             return f"{PROVIDER_LABELS.get(self.provider, self.provider)} rate limit or free quota reached. Try again later."
         if self.status == 404:
             return f"{PROVIDER_LABELS.get(self.provider, self.provider)} does not offer the selected model."
+        if self.status == 402:
+            return f"{PROVIDER_LABELS.get(self.provider, self.provider)} needs credits or a paid plan for API use."
         return f"{PROVIDER_LABELS.get(self.provider, self.provider)} error: {str(self)[:200]}"
 
 
@@ -197,14 +198,36 @@ class Provider:
             raise ProviderError(self.name, f"connection problem ({type(e).__name__})", retryable=True) from e
         yield StreamEvent("done", tokens_in=tokens_in, tokens_out=tokens_out)
 
-    async def health(self) -> dict:
+    async def list_models(self) -> list[str]:
+        """Models this key can use, from the provider's own `GET /models` (raises ProviderError)."""
         try:
             async with httpx.AsyncClient(timeout=10) as client:
                 resp = await client.get(self._url("/models"), headers=self._headers())
-            if resp.status_code >= 400:
-                return {"ok": False, "status": resp.status_code, "message": ProviderError(self.name, "", resp.status_code).public()}
-            data = resp.json()
-            models = [m.get("id") for m in (data.get("data") or []) if isinstance(m, dict)]
-            return {"ok": True, "models": models[:200]}
+        except httpx.HTTPError as e:
+            raise ProviderError(self.name, f"unreachable ({type(e).__name__})", retryable=True) from e
+        self._raise_for(resp)
+        data = resp.json()
+        items = data.get("data") if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            items = (data.get("models") or []) if isinstance(data, dict) else []
+        out = []
+        for m in items:
+            mid = (m.get("id") or m.get("name")) if isinstance(m, dict) else (m if isinstance(m, str) else None)
+            if mid:
+                out.append(str(mid))
+        return sorted(set(out))[:500]
+
+    async def health(self) -> dict:
+        """Check the key works. Uses `GET /models` where the provider has it, otherwise the
+        smallest possible chat request (which counts as one request against the key's limits)."""
+        info = CATALOG.get(self.name)
+        try:
+            if info is None or info.models_endpoint:
+                models = await self.list_models()
+                return {"ok": True, "models": models[:200], "method": "models"}
+            await self.complete([{"role": "user", "content": "ping"}], max_tokens=1, temperature=0)
+            return {"ok": True, "models": [], "method": "chat"}
+        except ProviderError as e:
+            return {"ok": False, "status": e.status, "message": e.public()}
         except Exception as e:
             return {"ok": False, "message": f"{self.label} is unreachable ({type(e).__name__})."}

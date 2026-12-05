@@ -101,11 +101,26 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     groq_fast_model: str = "openai/gpt-oss-20b"
 
+    # More OpenAI-compatible providers (see app/providers/catalog.py for links and free tiers).
+    mistral_api_key: str = ""
+    mistral_model: str = ""  # empty = catalog default
+    mistral_fast_model: str = ""
+    cohere_api_key: str = ""
+    cohere_model: str = ""
+    cohere_fast_model: str = ""
+    huggingface_api_key: str = ""
+    huggingface_model: str = ""
+    huggingface_fast_model: str = ""
+    cloudflare_api_key: str = ""  # an API token with the Workers AI permission
+    cloudflare_account_id: str = ""
+    cloudflare_model: str = ""
+    cloudflare_fast_model: str = ""
+
     ollama_base_url: str = ""  # e.g. http://localhost:11434/v1 ; empty = disabled
     ollama_model: str = "qwen2.5-coder:7b"
     ollama_fast_model: str = "qwen2.5-coder:1.5b"
 
-    provider_order: str = "gemini,groq,openrouter,ollama"
+    provider_order: str = "gemini,openrouter,groq,mistral,cohere,huggingface,cloudflare,ollama"
     ai_timeout_seconds: float = 60.0
     # A streamed answer must start within this many seconds, or the next provider is tried.
     # Keeps the whole fallback chain well inside proxy limits (Netlify edge: 40 s to first byte).
