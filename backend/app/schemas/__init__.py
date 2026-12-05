@@ -67,6 +67,8 @@ class UserOut(ORM):
     has_password: bool = False
     google_linked: bool = False
     drive_connected: bool = False
+    username: str | None = None
+    totp_enabled: bool = False
     created_at: datetime
 
 

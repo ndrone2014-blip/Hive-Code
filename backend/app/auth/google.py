@@ -172,6 +172,13 @@ async def google_callback(
     dest = payload.get("next") or "/dashboard"
     if not user.onboarding:
         dest = "/welcome"
+    if user.totp_enabled:
+        from app.auth.twofa import start_pending
+
+        resp = RedirectResponse(f"{s.frontend_url}/login?step=2fa", status_code=302)
+        start_pending(user, resp)
+        resp.delete_cookie(STATE_COOKIE, path="/")
+        return resp
     resp = RedirectResponse(f"{s.frontend_url}{dest}", status_code=302)
     create_session(db, user, request, resp)
     resp.delete_cookie(STATE_COOKIE, path="/")

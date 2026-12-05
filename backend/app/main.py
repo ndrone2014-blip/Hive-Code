@@ -35,6 +35,7 @@ from app.api.dashboard import router as dashboard_router
 from app.api.drive import router as drive_router
 from app.auth.google import router as google_router
 from app.auth.routes import router as auth_router
+from app.auth.twofa import router as twofa_router
 from app.core.config import get_settings
 from app.database import session as dbs
 from app.execution import client as exec_client
@@ -129,7 +130,7 @@ def create_app() -> FastAPI:
         # Never leak internals to the client.
         return JSONResponse({"detail": "Something went wrong on our side. It has been logged."}, status_code=500)
 
-    for r in (auth_router, google_router, projects_router, ai_router, agent_router, exec_router,
+    for r in (auth_router, twofa_router, google_router, projects_router, ai_router, agent_router, exec_router,
               dashboard_router, drive_router, admin_router, admin_ops_router, insights_router, runtime_router,
               git_router, github_router, backup_router, teams_router, deploy_router, search_router, extensions_router, hub_router, connectors_router, plans_router, memory_router):
         app.include_router(r)
