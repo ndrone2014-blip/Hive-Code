@@ -19,6 +19,7 @@
     "emmet-monaco-es": "^5.7.0",
     "highlight.js": "^11.12.0",
     "lucide-react": "^1.87.0",
+    "mermaid": "^12.4.1",
     "next": "^16.5.0",
     "pyodide": "^314.0.8",
     "react": "^19.3.1",

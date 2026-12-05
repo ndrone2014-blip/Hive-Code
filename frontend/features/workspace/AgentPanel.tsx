@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
-import { DiffEditor } from "@monaco-editor/react";
+import { SafeDiffEditor } from "@/components/SafeDiffEditor";
 import {
   AlertTriangle,
   Bot,
@@ -16,14 +16,17 @@ import {
   FolderPlus,
   History,
   Loader2,
+  Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Square,
   XCircle,
 } from "lucide-react";
 import { get, post } from "@/lib/api";
 import { languageFor, timeAgo } from "@/lib/format";
-import type { AgentRun, ProposalChange } from "@/lib/types";
+import type { AgentMode, AgentRun, ProjectRole, ProposalChange } from "@/lib/types";
+import { Markdown } from "@/components/Markdown";
 import { ErrorBox, Modal, Spinner, useDialogs } from "@/components/ui";
 import { ProviderSelect, useProviders } from "@/features/chat/ChatPanel";
 
@@ -38,6 +41,15 @@ const STEPS = [
 const ACTIVE = new Set(["queued", "understanding", "planning", "executing", "verifying"]);
 const ICON: Record<string, React.ElementType> = { create: FilePlus, edit: FilePen, delete: FileMinus, rename: FilePen, mkdir: FolderPlus };
 
+const MODES: { key: AgentMode; label: string; writes: boolean; hint: string; placeholder: string }[] = [
+  { key: "ask", label: "Ask", writes: false, hint: "Answers questions about your code. Never changes files.", placeholder: "Ask anything about this project: where is X handled? why does Y happen?" },
+  { key: "plan", label: "Plan", writes: false, hint: "Writes a step-by-step plan. Never changes files.", placeholder: "Describe a feature and get a concrete implementation plan." },
+  { key: "agent", label: "Agent", writes: true, hint: "Edits across files. You approve every change, then it verifies.", placeholder: "Tell the agent what to build or fix. It plans, shows every change for approval, then runs the tests." },
+  { key: "debug", label: "Debug", writes: true, hint: "Starts from your latest real error and proposes a fix for approval.", placeholder: "What's going wrong? The agent also reads your most recent failing run." },
+  { key: "architect", label: "Architect", writes: false, hint: "Explains and designs architecture from the real dependency graph.", placeholder: "Ask about the structure: how should I split this into modules?" },
+  { key: "review", label: "Review", writes: false, hint: "Reviews code and lists findings by severity. Never changes files.", placeholder: "What should the review focus on? (security, performance, readability…)" },
+];
+
 const EXAMPLES = [
   "Explain how this project works and suggest improvements",
   "Add input validation and error handling to the main file",
@@ -47,11 +59,13 @@ const EXAMPLES = [
 
 export function AgentPanel({
   projectId,
+  role = "owner",
   liveEvent,
   onFilesChanged,
   seedRequest,
 }: {
   projectId: string;
+  role?: ProjectRole;
   liveEvent: { run_id: string; seq: number } | null;
   onFilesChanged: () => void;
   seedRequest?: string | null;
@@ -59,6 +73,8 @@ export function AgentPanel({
   const providers = useProviders();
   const { toast, confirm } = useDialogs();
   const [provider, setProvider] = useState("auto");
+  const [mode, setMode] = useState<AgentMode>(role === "viewer" ? "ask" : "agent");
+  const modeInfo = MODES.find((m) => m.key === mode)!;
   const [request, setRequest] = useState("");
   const [run, setRun] = useState<AgentRun | null>(null);
   const [runs, setRuns] = useState<{ id: string; request: string; state: string; created_at: string }[]>([]);
@@ -112,7 +128,7 @@ export function AgentPanel({
     setBusy(true);
     setError(null);
     try {
-      const r = await post<AgentRun>("/agent/runs", { project_id: projectId, request: text.trim(), provider });
+      const r = await post<AgentRun>("/agent/runs", { project_id: projectId, request: text.trim(), provider, mode });
       lastState.current = null;
       setRun(r);
       setRequest("");
@@ -164,9 +180,22 @@ export function AgentPanel({
           </ul>
         ) : (
           <form onSubmit={(e) => { e.preventDefault(); start(); }}>
+            <div className="mb-2 flex flex-wrap gap-1" role="radiogroup" aria-label="Agent mode">
+              {MODES.map((m) => {
+                const locked = m.writes && role === "viewer";
+                return (
+                  <button type="button" key={m.key} role="radio" aria-checked={mode === m.key} disabled={locked}
+                    title={locked ? "Viewers can only use read-only modes" : m.hint} onClick={() => setMode(m.key)}
+                    className={clsx("rounded-full border px-2 py-0.5 text-[11px]", mode === m.key ? "border-accent bg-accent/15 text-ink" : "border-line text-mute hover:text-ink", locked && "opacity-40")}>
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mb-2 text-[11px] text-mute">{modeInfo.hint}</p>
             <textarea
               className="input min-h-20 text-sm"
-              placeholder="Tell the agent what to build or fix. It will read your project, plan, and show you every change before applying it."
+              placeholder={modeInfo.placeholder}
               value={request}
               onChange={(e) => setRequest(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) start(); }}
@@ -175,10 +204,10 @@ export function AgentPanel({
             <div className="mt-2 flex items-center justify-between gap-2">
               <ProviderSelect value={provider} onChange={setProvider} providers={providers} />
               <button className="btn-primary btn-sm" disabled={busy || request.trim().length < 3 || (!!run && ACTIVE.has(run.state))}>
-                {busy ? <Spinner className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />} Start agent
+                {busy ? <Spinner className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />} {mode === "agent" ? "Start agent" : `Start ${modeInfo.label.toLowerCase()}`}
               </button>
             </div>
-            {!run && (
+            {!run && mode === "agent" && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {EXAMPLES.map((x) => <button type="button" key={x} className="chip hover:text-ink" onClick={() => setRequest(x)}>{x}</button>)}
               </div>
@@ -191,7 +220,12 @@ export function AgentPanel({
       {run && (
         <div className="min-h-0 flex-1 overflow-y-auto p-3 text-sm">
           <div className="mb-3 rounded-lg border border-line bg-bg2 p-2.5">
-            <div className="text-xs text-mute">Request</div>
+            <div className="flex items-center gap-2 text-xs text-mute">
+              Request
+              <span className="chip !py-0 capitalize">{run.mode || "agent"}{run.writes_allowed === false ? " · read-only" : ""}</span>
+              {run.parent_run_id && <span className="chip !py-0">retry</span>}
+              {typeof run.steps_used === "number" && run.steps_used > 0 && <span className="ml-auto">{run.steps_used} AI steps</span>}
+            </div>
             <div className="mt-0.5">{run.request}</div>
           </div>
 
@@ -215,10 +249,34 @@ export function AgentPanel({
           {run.state === "failed" && <ErrorBox message={run.error} className="mb-3" />}
           {run.state === "cancelled" && <p className="mb-3 text-xs text-mute">This run was cancelled.</p>}
 
+          {run.paused && ACTIVE.has(run.state) && (
+            <div className="mb-3 rounded-md border border-warn/40 bg-warn/10 px-2 py-1.5 text-xs text-warn" role="status">
+              Paused. The agent stops before its next AI step until you resume (it cancels itself after 30 minutes).
+            </div>
+          )}
           {ACTIVE.has(run.state) && (
-            <button className="btn-secondary btn-sm mb-3" onClick={async () => { await post(`/agent/runs/${run.id}/cancel`); refresh(run.id); }}>
-              <Square className="h-3.5 w-3.5" /> Cancel
-            </button>
+            <div className="mb-3 flex flex-wrap gap-2">
+              {["queued", "understanding", "planning"].includes(run.state) && (run.paused ? (
+                <button className="btn-secondary btn-sm" onClick={async () => { try { await post(`/agent/runs/${run.id}/resume`); refresh(run.id); } catch (e) { toast((e as Error).message, "bad"); } }}>
+                  <Play className="h-3.5 w-3.5" /> Resume
+                </button>
+              ) : (
+                <button className="btn-secondary btn-sm" onClick={async () => { try { await post(`/agent/runs/${run.id}/pause`); refresh(run.id); } catch (e) { toast((e as Error).message, "bad"); } }}>
+                  <Pause className="h-3.5 w-3.5" /> Pause
+                </button>
+              ))}
+              <button className="btn-secondary btn-sm" onClick={async () => { await post(`/agent/runs/${run.id}/cancel`); refresh(run.id); }}>
+                <Square className="h-3.5 w-3.5" /> Stop
+              </button>
+            </div>
+          )}
+          {["failed", "cancelled", "completed"].includes(run.state) && (
+            <button className="btn-ghost btn-sm mb-3" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { const r = await post<AgentRun>(`/agent/runs/${run.id}/retry`); lastState.current = null; setRun(r); loadRuns(); }
+              catch (e) { setError((e as Error).message); }
+              finally { setBusy(false); }
+            }}><RefreshCw className="h-3.5 w-3.5" /> Retry this request</button>
           )}
 
           {run.plan && run.plan.length > 0 && (
@@ -278,20 +336,22 @@ export function AgentPanel({
             <div className="mb-3 rounded-lg border border-ok/30 bg-ok/5 p-3">
               <div className="mb-1.5 flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-ok" /> Report</div>
               {report.summary && <p className="mb-2 text-[13px]">{report.summary}</p>}
+              {report.answer && <div className="mb-2 max-h-[50vh] overflow-y-auto text-[13px]"><Markdown text={report.answer} /></div>}
+              {report.read_only && <p className="mb-1 text-[11px] text-mute">Read-only mode: no files were changed.</p>}
               <ul className="space-y-0.5 text-xs">
                 {!!report.created?.length && <li><span className="text-ok">Created:</span> {report.created.join(", ")}</li>}
                 {!!report.modified?.length && <li><span className="text-accent2">Modified:</span> {report.modified.join(", ")}</li>}
                 {!!report.deleted?.length && <li><span className="text-bad">Deleted:</span> {report.deleted.join(", ")}</li>}
                 {!!report.renamed?.length && <li>Renamed: {report.renamed.join(", ")}</li>}
                 {!!report.skipped?.length && <li className="text-mute">Not approved: {report.skipped.join(", ")}</li>}
-                <li>
+                {!report.read_only && <li>
                   Tests:{" "}
                   {!report.tests ? <span className="text-mute">none run</span>
                     : report.tests.skipped ? <span className="text-mute">skipped ({report.tests.reason})</span>
                     : report.tests.error ? <span className="text-bad">{report.tests.error}</span>
                     : report.tests.exit_code === 0 ? <span className="text-ok">passed ({report.tests.command})</span>
                     : <span className="text-bad">failed ({report.tests.command})</span>}
-                </li>
+                </li>}
               </ul>
               {report.tests?.stdout && <pre className="mt-2 max-h-40 overflow-auto rounded bg-bg2 p-2 font-mono text-[11px]">{report.tests.stdout}{report.tests.stderr}</pre>}
               {!!report.remaining_problems?.length && (
@@ -334,7 +394,7 @@ export function AgentPanel({
       <Modal open={!!diff} onClose={() => setDiff(null)} title={diff ? `${diff.action}: ${diff.path}` : ""} wide>
         {diff && (
           <div className="h-[60vh] overflow-hidden rounded-lg border border-line">
-            <DiffEditor
+            <SafeDiffEditor
               original={diff.before ?? ""}
               modified={diff.after ?? ""}
               language={languageFor(diff.path)}

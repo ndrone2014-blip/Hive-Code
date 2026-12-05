@@ -14,13 +14,33 @@ export type User = {
   created_at: string;
 };
 
+export type ProjectRole = "owner" | "editor" | "viewer";
+
+export type ProjectSettings = {
+  run_command?: string;
+  test_command?: string;
+  build_command?: string;
+  output_dir?: string;
+  preview_command?: string;
+  preview_port?: number;
+  bot_entry?: string;
+  format_on_save?: boolean;
+};
+
 export type Project = {
   id: string;
+  owner_id?: string;
   name: string;
   description: string;
   language: string;
   archived: boolean;
   size_bytes: number;
+  folder?: string;
+  tags?: string[];
+  favorite?: boolean;
+  settings?: ProjectSettings;
+  last_opened_at?: string | null;
+  role?: ProjectRole;
   created_at: string;
   updated_at: string;
 };
@@ -80,8 +100,15 @@ export type AgentRun = {
   plan: string[] | null;
   proposal: ProposalChange[] | null;
   test_command: string | null;
+  mode?: AgentMode;
+  paused?: boolean;
+  parent_run_id?: string | null;
+  writes_allowed?: boolean;
+  steps_used?: number;
   report: {
     summary?: string;
+    answer?: string;
+    read_only?: boolean;
     created?: string[];
     modified?: string[];
     deleted?: string[];
@@ -99,4 +126,37 @@ export type AgentRun = {
   finished_at: string | null;
 };
 
-export type Template = { id: string; title: string; description: string; language: string; files: string[] };
+export type Template = { id: string; title: string; description: string; language: string; files: string[]; category?: string; settings?: ProjectSettings };
+
+export type AgentMode = "ask" | "plan" | "agent" | "debug" | "architect" | "review";
+
+export type JobStatus = "starting" | "online" | "offline" | "crashed" | "restarting" | "error" | "stopped";
+export type Job = {
+  id: string; kind: "bot" | "preview"; status: JobStatus; framework: string; command: string; started_at: string | null;
+  ready_at: string | null; stopped_at: string | null; exit_code: number | null; restarts: number; hint: string | null;
+  uptime_s: number | null; port: number | null; url: string | null;
+};
+export type RuntimeStatus = {
+  available: boolean; detected: { framework: string; command: string; entry?: string; required_env?: string[] } | null;
+  detect_error: string | null; job: Job | null; missing_env: string[];
+};
+
+export type GitFile = { path: string; orig_path: string | null; index: string; worktree: string; staged: boolean; unstaged: boolean; untracked: boolean; conflicted: boolean };
+export type GitStatus = {
+  initialized: boolean; available?: boolean; branch?: string | null; has_commits?: boolean; upstream?: string | null; ahead?: number; behind?: number;
+  merging?: boolean; files?: GitFile[]; remote_url?: string | null;
+};
+export type GitCommit = { sha: string; short: string; author: string; email: string; date: string; parents: string[]; subject: string };
+
+export type ParsedError = {
+  language?: string; type: string; message: string; category: string; hint?: string | null; path?: string | null; line?: number | null;
+  frames?: { path: string; line: number; column?: number; function?: string | null }[];
+};
+export type ParsedTests = {
+  framework: string | null; total: number | null; passed: number | null; failed: number | null; skipped: number | null; errors: number | null;
+  duration_s: number | null; failures: { name: string; message?: string; path?: string; line?: number }[]; ok: boolean;
+};
+export type ExecRunInfo = {
+  id: string; kind: string; where: string; command: string; exit_code: number | null; timed_out: boolean; duration_ms: number; created_at: string;
+  stdout: string; stderr: string; errors?: ParsedError[]; tests?: ParsedTests | null;
+};

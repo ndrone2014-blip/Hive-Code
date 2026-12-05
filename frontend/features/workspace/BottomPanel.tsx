@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { AlertCircle, AlertTriangle, CheckCircle2, Eraser, Eye, FlaskConical, Info, ListChecks, Play, RefreshCw, Square, Terminal, XCircle } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Copy, Eraser, Eye, FlaskConical, Info, ListChecks, Play, Plus, Search, Square, Terminal, X, XCircle } from "lucide-react";
+import type { ParsedTests } from "@/lib/types";
 
 export type TermLine = { stream: "stdout" | "stderr" | "system" | "cmd"; text: string };
 export type Problem = { path: string; line: number; column: number; severity: "error" | "warning" | "info"; message: string; source?: string };
 
 export type BottomTab = "terminal" | "problems" | "tests" | "preview";
+export type TermSession = { id: string; name: string; lines: TermLine[] };
 
 export function BottomPanel({
   tab,
@@ -25,11 +27,13 @@ export function BottomPanel({
   setTestCommand,
   onRunTests,
   testResult,
-  previewDoc,
-  previewKey,
-  onRefreshPreview,
-  previewLogs,
+  preview,
   serverExec,
+  sessions,
+  activeSession,
+  onSession,
+  onNewSession,
+  onCloseSession,
 }: {
   tab: BottomTab;
   setTab: (t: BottomTab) => void;
@@ -45,20 +49,24 @@ export function BottomPanel({
   testCommand: string;
   setTestCommand: (s: string) => void;
   onRunTests: () => void;
-  testResult: { passed: boolean; output: string; where: string } | null;
-  previewDoc: string | null;
-  previewKey: number;
-  onRefreshPreview: () => void;
-  previewLogs: { level: string; text: string }[];
+  testResult: { passed: boolean; output: string; where: string; tests?: ParsedTests | null; ms?: number } | null;
+  preview: React.ReactNode;
   serverExec: boolean;
+  sessions: TermSession[];
+  activeSession: string;
+  onSession: (id: string) => void;
+  onNewSession: () => void;
+  onCloseSession: (id: string) => void;
 }) {
   const [cmd, setCmd] = useState("");
   const [hist, setHist] = useState<string[]>([]);
   const [hi, setHi] = useState(-1);
+  const [find, setFind] = useState<string | null>(null);
   const outRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    outRef.current?.scrollTo({ top: outRef.current.scrollHeight });
-  }, [lines]);
+    if (find === null) outRef.current?.scrollTo({ top: outRef.current.scrollHeight });
+  }, [lines, find]);
+  const shown = useMemo(() => (find ? lines.filter((l) => l.text.toLowerCase().includes(find.toLowerCase())) : lines), [lines, find]);
   const errors = problems.filter((p) => p.severity === "error").length;
   const warnings = problems.filter((p) => p.severity === "warning").length;
 
@@ -82,14 +90,30 @@ export function BottomPanel({
         </div>
         <div className="flex items-center gap-1">
           {tab === "terminal" && running && <button className="btn-ghost btn-sm !py-0.5 text-bad" onClick={onStop}><Square className="h-3 w-3" /> Stop</button>}
+          {tab === "terminal" && <button className={clsx("icon-btn", find !== null && "bg-card2 text-ink")} onClick={() => setFind(find === null ? "" : null)} aria-label="Search terminal output" title="Search output"><Search className="h-3.5 w-3.5" /></button>}
+          {tab === "terminal" && <button className="icon-btn" onClick={() => navigator.clipboard.writeText(lines.map((l) => l.text).join("\n"))} aria-label="Copy terminal output" title="Copy all output"><Copy className="h-3.5 w-3.5" /></button>}
           {tab === "terminal" && <button className="icon-btn" onClick={onClear} aria-label="Clear terminal" title="Clear"><Eraser className="h-3.5 w-3.5" /></button>}
-          {tab === "preview" && <button className="icon-btn" onClick={onRefreshPreview} aria-label="Refresh preview" title="Refresh"><RefreshCw className="h-3.5 w-3.5" /></button>}
         </div>
       </div>
 
       {tab === "terminal" && (
         <div className="flex min-h-0 flex-1">
+          <div className="hidden w-32 shrink-0 flex-col border-r border-line py-1 sm:flex" role="tablist" aria-label="Terminal sessions">
+            {sessions.map((t) => (
+              <div key={t.id} className={clsx("group flex items-center gap-1 px-2 py-0.5 text-[11px]", t.id === activeSession ? "bg-card2 text-ink" : "text-mute hover:text-ink")}>
+                <button role="tab" aria-selected={t.id === activeSession} className="flex min-w-0 flex-1 items-center gap-1 truncate text-left" onClick={() => onSession(t.id)}><Terminal className="h-3 w-3 shrink-0" />{t.name}</button>
+                {sessions.length > 1 && <button className="opacity-0 group-hover:opacity-100" aria-label={`Close ${t.name}`} onClick={() => onCloseSession(t.id)}><X className="h-3 w-3" /></button>}
+              </div>
+            ))}
+            <button className="mx-2 mt-1 flex items-center gap-1 text-[11px] text-mute hover:text-ink" onClick={onNewSession}><Plus className="h-3 w-3" /> New</button>
+          </div>
           <div className="flex min-w-0 flex-1 flex-col">
+            {find !== null && (
+              <div className="flex items-center gap-1 border-b border-line px-2 py-1">
+                <input className="input !py-0.5 text-xs" autoFocus placeholder="Filter output…" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Filter terminal output" onKeyDown={(e) => e.key === "Escape" && setFind(null)} />
+                <span className="shrink-0 text-[10.5px] text-mute">{shown.length}/{lines.length}</span>
+              </div>
+            )}
             <div ref={outRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[12.5px] leading-5" aria-live="polite">
               {lines.length === 0 && (
                 <div className="text-mute">
@@ -97,7 +121,7 @@ export function BottomPanel({
                   {serverExec ? " Commands like pytest, python, node run in an isolated sandbox." : " Code runs in your browser (Python, JavaScript, TypeScript)."}
                 </div>
               )}
-              {lines.map((l, i) => (
+              {shown.map((l, i) => (
                 <div key={i} className={clsx("whitespace-pre-wrap break-words", l.stream === "stderr" && "text-bad", l.stream === "system" && "text-mute", l.stream === "cmd" && "text-accent2")}>
                   {l.text}
                 </div>
@@ -164,29 +188,23 @@ export function BottomPanel({
               <div className={clsx("mb-1 flex items-center gap-1.5 text-sm font-medium", testResult.passed ? "text-ok" : "text-bad")}>
                 {testResult.passed ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />} {testResult.passed ? "Tests passed" : "Tests failed"} <span className="text-xs font-normal text-mute">({testResult.where})</span>
               </div>
+              {testResult.tests && (
+                <div className="mb-2 flex flex-wrap gap-2 text-xs">
+                  <span className="rounded bg-ok/15 px-2 py-0.5 text-ok">{testResult.tests.passed ?? "?"} passed</span>
+                  <span className="rounded bg-bad/15 px-2 py-0.5 text-bad">{testResult.tests.failed ?? "?"} failed</span>
+                  <span className="rounded bg-warn/15 px-2 py-0.5 text-warn">{testResult.tests.skipped ?? "?"} skipped</span>
+                  {testResult.tests.duration_s !== null && <span className="rounded bg-card2 px-2 py-0.5 text-mute">{testResult.tests.duration_s}s</span>}
+                  {testResult.tests.passed === null && <span className="text-mute">(the runner printed no summary Hive Code recognises; result is from the exit code)</span>}
+                </div>
+              )}
+              {testResult.tests?.failures?.length ? <ul className="mb-2 text-xs text-bad">{testResult.tests.failures.map((f, i) => <li key={i}>✗ {f.name}{f.message ? ` — ${f.message}` : ""}</li>)}</ul> : null}
               <pre className="whitespace-pre-wrap font-mono text-[12px]">{testResult.output}</pre>
             </div>
           )}
         </div>
       )}
 
-      {tab === "preview" && (
-        <div className="flex min-h-0 flex-1">
-          {previewDoc ? (
-            <>
-              {/* sandboxed: scripts run, but the page can't reach Hive Code's cookies or origin */}
-              <iframe key={previewKey} title="Website preview" className="min-w-0 flex-1 bg-white" sandbox="allow-scripts allow-modals allow-forms" srcDoc={previewDoc} />
-              <div className="hidden w-64 shrink-0 overflow-y-auto border-l border-line p-2 font-mono text-[11px] lg:block">
-                <div className="mb-1 font-sans text-[11px] text-mute">Page console</div>
-                {previewLogs.length === 0 && <div className="text-mute">No console output.</div>}
-                {previewLogs.map((l, i) => <div key={i} className={clsx(l.level === "error" && "text-bad", l.level === "warn" && "text-warn")}>{l.text}</div>)}
-              </div>
-            </>
-          ) : (
-            <div className="p-4 text-sm text-mute">Open an HTML file (like index.html) to preview the website here. It updates as you type.</div>
-          )}
-        </div>
-      )}
+      {tab === "preview" && <div className="min-h-0 flex-1">{preview}</div>}
     </div>
   );
 }

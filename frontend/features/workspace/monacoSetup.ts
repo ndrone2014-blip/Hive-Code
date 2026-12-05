@@ -10,8 +10,9 @@ export const hiveHandlers: {
   quickFix?: (args: { uri: string; line: number; message: string }) => void;
   explain?: (args: { uri: string; line: number; message: string; hint?: string }) => void;
   autocompleteEnabled: () => boolean;
+  snippetsEnabled: () => boolean;
   onCompletionError?: (msg: string) => void;
-} = { autocompleteEnabled: () => true };
+} = { autocompleteEnabled: () => true, snippetsEnabled: () => true };
 
 let done = false;
 
@@ -93,6 +94,7 @@ export function setupMonaco(monaco: MonacoNS) {
   for (const [lang, list] of Object.entries(SNIPPETS)) {
     monaco.languages.registerCompletionItemProvider(lang, {
       provideCompletionItems(model, position) {
+        if (!hiveHandlers.snippetsEnabled()) return { suggestions: [] };
         const word = model.getWordUntilPosition(position);
         const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
         return {

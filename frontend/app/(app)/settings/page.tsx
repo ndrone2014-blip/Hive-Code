@@ -256,6 +256,39 @@ function Drive() {
   );
 }
 
+function GitHub() {
+  const { toast, confirm } = useDialogs();
+  const params = useSearchParams();
+  const flag = params.get("github");
+  const [st, setSt] = useState<{ configured: boolean; connected: boolean; login: string | null; scopes: string } | null>(null);
+  const load = useCallback(() => { get<typeof st>("/integrations/github/status").then(setSt).catch(() => undefined); }, []);
+  useEffect(load, [load]);
+  useEffect(() => { if (flag === "connected") toast("GitHub connected"); }, [flag, toast]);
+  if (!st) return null;
+  return (
+    <Section id="github" title="GitHub" desc="Import private repositories and push or pull from the Git panel. Your GitHub token is encrypted on the server and never sent to your browser, the AI, or logs.">
+      {flag && flag !== "connected" && (
+        <ErrorBox className="mb-3" message={flag === "other_account" ? "That GitHub account is linked to a different Hive Code user." : flag === "denied" ? "GitHub access wasn't granted." : "Connecting GitHub didn't finish. Please try again."} />
+      )}
+      {!st.configured ? (
+        <NoticeBox>The GitHub integration isn&apos;t set up on this server yet (the admin needs to add a GitHub OAuth app; see the setup guide). Public repositories can still be imported by URL.</NoticeBox>
+      ) : st.connected ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="chip !text-ok"><CheckCircle2 className="h-3 w-3" /> Connected{st.login ? ` as @${st.login}` : ""}</span>
+          {st.scopes && <span className="chip">scopes: {st.scopes}</span>}
+          <a className="btn-secondary btn-sm" href="/api/integrations/github/connect">Reconnect</a>
+          <button className="btn-ghost btn-sm" onClick={async () => {
+            if (!(await confirm({ title: "Disconnect GitHub?", message: "Hive deletes its copy of your token. Push and pull to private repositories stop working until you reconnect.", confirmLabel: "Disconnect", danger: true }))) return;
+            await del("/integrations/github"); load(); toast("GitHub disconnected");
+          }}>Disconnect</button>
+        </div>
+      ) : (
+        <a className="btn-primary" href="/api/integrations/github/connect"><ExternalLink className="h-4 w-4" /> Connect GitHub</a>
+      )}
+    </Section>
+  );
+}
+
 function Security() {
   const { user, logout } = useAuth();
   const { toast, confirm } = useDialogs();
@@ -319,6 +352,7 @@ export default function SettingsPage() {
           <Profile />
           <Providers />
           <Drive />
+          <GitHub />
           <Security />
         </Suspense>
       </div>

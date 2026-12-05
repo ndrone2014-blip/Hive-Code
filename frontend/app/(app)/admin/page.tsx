@@ -14,7 +14,78 @@ type AdminUser = { id: string; email: string; name: string; role: string; suspen
 type Prov = { name: string; enabled: boolean; configured: boolean; default_model: string; fast_model: string; health: { ok: boolean; message?: string; models?: string[] } };
 type Audit = { id: string; category: string; action: string; target: string | null; detail: Record<string, unknown>; ip: string | null; created_at: string };
 
-const TABS = ["Overview", "Users", "AI providers", "Limits", "Security & errors", "Announcements"] as const;
+const TABS = ["Overview", "Operations", "Users", "AI providers", "Limits", "Security & errors", "Announcements"] as const;
+
+type Ops = {
+  agent: { runs_30d: number; by_state: Record<string, number>; by_mode: Record<string, number>; avg_steps: number; failure_rate: number };
+  storage: { project_files_bytes: number; db_blobs_bytes: number; snapshots_bytes: number; git_bytes: number; deployments_bytes: number; top_projects: { id: string; name: string; size_bytes: number; owner: string }[] };
+  runtime: { running: number; failed_jobs: { project: string; kind: string; status: string; error: string; exit_code: number | null; updated_at: string }[]; exec_runs_30d: number };
+  deploy: { sites_live: number; domains_verified: number; failed: { project: string; version: number; created_at: string; log_tail: string }[] };
+  teams: number;
+  errors: { action: string; target: string; message: string; created_at: string }[];
+  config: Record<string, unknown> & { ai_providers: Record<string, boolean> };
+};
+
+function OpsView({ ops }: { ops: Ops }) {
+  const flag = (v: unknown) => (typeof v === "boolean" ? (v ? "✓ on" : "✗ off") : v === null || v === undefined || v === "" ? "not set" : String(v));
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Agent runs (30d)" value={ops.agent.runs_30d} hint={`${Math.round(ops.agent.failure_rate * 100)}% failed · ${ops.agent.avg_steps} avg AI steps`} />
+        <StatCard label="Running bots & previews" value={ops.runtime.running} hint={`${ops.runtime.exec_runs_30d} sandbox runs (30d)`} />
+        <StatCard label="Live deployments" value={ops.deploy.sites_live} hint={`${ops.deploy.domains_verified} verified domains`} />
+        <StatCard label="Teams" value={ops.teams} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="card p-4">
+          <h2 className="mb-2 font-medium">Agent modes (30 days)</h2>
+          <ul className="space-y-1 text-sm">{Object.entries(ops.agent.by_mode).map(([k, v]) => <li key={k} className="flex justify-between"><span className="capitalize">{k}</span><span className="text-mute">{v}</span></li>)}</ul>
+          <h3 className="mb-1 mt-3 text-xs text-mute">By outcome</h3>
+          <ul className="flex flex-wrap gap-1.5 text-xs">{Object.entries(ops.agent.by_state).map(([k, v]) => <li key={k} className="chip">{k.replace("_", " ")}: {v}</li>)}</ul>
+        </div>
+        <div className="card p-4">
+          <h2 className="mb-2 font-medium">Storage</h2>
+          <ul className="space-y-1 text-sm">
+            {([["Project files", ops.storage.project_files_bytes], ["Database blobs", ops.storage.db_blobs_bytes], ["Snapshots", ops.storage.snapshots_bytes], ["Git history", ops.storage.git_bytes], ["Deployments", ops.storage.deployments_bytes]] as const)
+              .map(([l, v]) => <li key={l} className="flex justify-between"><span>{l}</span><span className="text-mute">{bytes(v)}</span></li>)}
+          </ul>
+          <h3 className="mb-1 mt-3 text-xs text-mute">Largest projects (names and sizes only; admins don&apos;t see file contents here)</h3>
+          <ul className="space-y-0.5 text-xs">{ops.storage.top_projects.map((p) => <li key={p.id} className="flex justify-between gap-2"><span className="truncate">{p.name} <span className="text-mute">{p.owner}</span></span><span className="text-mute">{bytes(p.size_bytes)}</span></li>)}</ul>
+        </div>
+        <div className="card p-4">
+          <h2 className="mb-2 font-medium">Crashed or failed bots and previews</h2>
+          {ops.runtime.failed_jobs.length === 0 ? <p className="text-sm text-mute">None.</p> : (
+            <ul className="space-y-2 text-xs">{ops.runtime.failed_jobs.map((j, i) => (
+              <li key={i}><b>{j.project}</b> · {j.kind} · {j.status}{j.exit_code !== null ? ` (exit ${j.exit_code})` : ""} · {timeAgo(j.updated_at)}<div className="truncate font-mono text-mute">{j.error}</div></li>
+            ))}</ul>
+          )}
+        </div>
+        <div className="card p-4">
+          <h2 className="mb-2 font-medium">Failed deployments</h2>
+          {ops.deploy.failed.length === 0 ? <p className="text-sm text-mute">None.</p> : (
+            <ul className="space-y-2 text-xs">{ops.deploy.failed.map((d, i) => (
+              <li key={i}><b>{d.project}</b> v{d.version} · {timeAgo(d.created_at)}<pre className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap rounded bg-bg2 p-1.5 font-mono text-[10px] text-mute">{d.log_tail}</pre></li>
+            ))}</ul>
+          )}
+        </div>
+        <div className="card p-4">
+          <h2 className="mb-2 font-medium">Recent errors</h2>
+          {ops.errors.length === 0 ? <p className="text-sm text-mute">None recorded.</p> : (
+            <ul className="space-y-1 text-xs">{ops.errors.map((e, i) => <li key={i}><span className="text-bad">{e.action}</span> {e.message} <span className="text-mute">· {timeAgo(e.created_at)}</span></li>)}</ul>
+          )}
+        </div>
+        <div className="card p-4">
+          <h2 className="mb-2 font-medium">Configuration</h2>
+          <p className="mb-2 text-xs text-mute">Which features are set up. Secret values are never shown.</p>
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+            {Object.entries(ops.config).filter(([k]) => k !== "ai_providers").map(([k, v]) => <li key={k} className="flex justify-between gap-2"><span>{k.replace(/_/g, " ")}</span><span className="text-mute">{flag(v)}</span></li>)}
+            {Object.entries(ops.config.ai_providers).map(([k, v]) => <li key={k} className="flex justify-between gap-2"><span>AI: {k}</span><span className="text-mute">{flag(v)}</span></li>)}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function AdminPage() {
   const { user } = useAuth();
@@ -29,6 +100,7 @@ export default function AdminPage() {
   const [auditCat, setAuditCat] = useState("security");
   const [anns, setAnns] = useState<{ id: string; title: string; body: string; active: boolean }[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [ops, setOps] = useState<Ops | null>(null);
 
   const loadUsers = useCallback(() => get<AdminUser[]>(`/admin/users?q=${encodeURIComponent(q)}`).then(setUsers).catch((e) => setError(e.message)), [q]);
 
@@ -37,6 +109,7 @@ export default function AdminPage() {
     setError(null);
     if (tab === "Overview") get<Stats>("/admin/stats").then(setStats).catch((e) => setError(e.message));
     if (tab === "Users") loadUsers();
+    if (tab === "Operations") get<Ops>("/admin/ops").then(setOps).catch((e) => setError(e.message));
     if (tab === "AI providers") get<Prov[]>("/admin/providers").then(setProvs).catch((e) => setError(e.message));
     if (tab === "Limits") get<{ limits: Record<string, number> }>("/admin/limits").then((r) => setLimits(r.limits)).catch((e) => setError(e.message));
     if (tab === "Security & errors") get<Audit[]>(`/admin/audit?category=${auditCat}`).then(setAudit).catch((e) => setError(e.message));
@@ -190,6 +263,8 @@ export default function AdminPage() {
           )}
         </div>
       )}
+
+      {tab === "Operations" && (ops ? <OpsView ops={ops} /> : <PageLoader />)}
 
       {tab === "Announcements" && (
         <div className="space-y-4">

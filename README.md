@@ -28,8 +28,19 @@ An editor, an AI assistant and an AI agent in one browser tab. Free to run.</p>
 - **Four free AI providers** (Gemini, Groq, OpenRouter, Ollama) with automatic fallback; users can
   add their own keys, encrypted at rest.
 - **Google sign-in** plus optional **Google Drive backup** of projects (only files Hive Code creates).
+- **Full IDE (v2)**: command palette (Ctrl+Shift+P), quick open, go to symbol, split editor,
+  breadcrumbs, multiple terminals, real Git (commit, branches, merge, diff, push/pull) and GitHub
+  import, test runner with pass/fail counts, a **time-travel debugger** for Python with
+  breakpoints, global search (Ctrl+K), teams and sharing, snapshots, editor settings that follow
+  your account.
+- **AI modes**: ask, plan, agent, debug, architect (live Mermaid diagram) and review.
+- **Live preview and deploys**: instant preview with phone/tablet/desktop sizes, dev-server
+  previews, one-click static deploys with history and rollback, custom domains with DNS checks.
+- **Discord bots**: discord.py / discord.js / TypeScript templates, encrypted token storage,
+  start/stop/restart with real status (Online only after Discord confirms), crash hints and a
+  bot assistant.
 - File history with one-click revert, project zip import/export, templates (website, Python,
-  Flask API, Node, canvas game, Lua), usage dashboard, admin panel, audit log.
+  Flask API, Node, canvas game, Lua, Next.js, React + Vite, FastAPI, three Discord bots and more), usage dashboard, admin panel, audit log.
 
 ## Quick start
 
@@ -74,11 +85,15 @@ docs/                setup, architecture, API, security, deployment, status
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Hosting options and the execution runner |
 | [CONTRIBUTING.md](docs/CONTRIBUTING.md) | Dev setup, tests, conventions |
 | [DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md) | What's done, verified, and next |
+| [IDE_FEATURE_STATUS.md](docs/IDE_FEATURE_STATUS.md) | Every IDE feature with its status and how it was checked |
+| [IDE_UPGRADE_PLAN.md](docs/IDE_UPGRADE_PLAN.md) / [IDE_ARCHITECTURE.md](docs/IDE_ARCHITECTURE.md) | The v2 plan and how the workspace is built |
+| [DISCORD_BOT_DEVELOPMENT.md](docs/DISCORD_BOT_DEVELOPMENT.md) | Making and running Discord bots |
+| [BOT_RUNTIME_ARCHITECTURE.md](docs/BOT_RUNTIME_ARCHITECTURE.md) / [BOT_HOSTING_STATUS.md](docs/BOT_HOSTING_STATUS.md) | How bots run, and where you can host them |
 
 ## Tests
 
 ```bash
-cd backend && .venv/bin/pytest -q      # 97 tests
+cd backend && .venv/bin/pytest -q      # 122 tests
 cd frontend && npm test                # unit tests
 cd frontend && npm run e2e             # browser tests against a running app
 bash scripts/test-sandbox.sh           # sandbox isolation (Docker)

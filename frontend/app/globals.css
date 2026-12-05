@@ -77,6 +77,11 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 }
 
 /* Monaco: Hive Guard AI decorations */
+.hive-bp-glyph { cursor: pointer; }
+.hive-bp-glyph::before { content: ""; display: block; width: 10px; height: 10px; margin: 5px 0 0 5px; border-radius: 50%; background: var(--color-bad); box-shadow: 0 0 0 2px #0e1118; }
+.hive-bp-line { background: color-mix(in oklab, var(--color-bad) 10%, transparent); }
+.hive-debug-line { background: color-mix(in oklab, var(--color-warn) 18%, transparent); outline: 1px solid color-mix(in oklab, var(--color-warn) 40%, transparent); }
+.hive-debug-glyph::before { content: "▶"; display: block; color: var(--color-warn); font-size: 11px; margin: 2px 0 0 6px; }
 .hive-ai-glyph { background: var(--color-accent); border-radius: 50%; margin-left: 6px; width: 8px !important; height: 8px !important; margin-top: 6px; }
 
 @media (prefers-reduced-motion: reduce) {

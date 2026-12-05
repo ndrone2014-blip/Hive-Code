@@ -156,6 +156,7 @@ async def preview_proxy(job_id: uuid.UUID, token: str, path: str, request: Reque
     out = {k: v for k, v in r.headers.items() if k.lower() not in HOP}
     out["Content-Security-Policy"] = SANDBOX_CSP
     out["Cache-Control"] = "no-store"
+    out["X-Frame-Options"] = "SAMEORIGIN"  # framed by the IDE's preview pane (same origin through the /api proxy)
     return Response(r.content, status_code=r.status_code, headers=out)
 
 

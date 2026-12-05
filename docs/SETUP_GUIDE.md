@@ -46,8 +46,10 @@ python scripts/generate_secrets.py
 `RUNNER_TOKEN=…`. Copy all three into your keys file.
 
 - `SECRET_KEY` signs sign-in links and tickets.
-- `ENCRYPTION_KEY` encrypts people's own AI keys in the database. **If you lose or change it,
-  saved user keys can no longer be read** (users just re-enter them).
+- `ENCRYPTION_KEY` encrypts people's own AI keys, project environment variables (such as a
+  Discord bot token) and GitHub tokens in the database. **Without it you can't save
+  environment variables. If you lose or change it, saved values can no longer be read**
+  (users just re-enter them).
 
 ### 1.2 AI keys (add at least one; all are free)
 
@@ -293,6 +295,22 @@ service fits inside Render's 750 free hours a month.
 | Add a starter template | `backend/app/projects/templates.py` |
 | Add editor snippets (autofill) | `frontend/features/workspace/snippets.ts` |
 | Change the skill-check questions | `frontend/app/welcome/page.tsx` |
+| Turn built-in extensions on/off | **Extensions** page in the app (per user) |
+| Change how many bots/previews a user can run | **Admin → Limits** (`max_running_jobs`) |
+
+## Part 5. Optional extras (v2)
+
+All of these are optional; the app works without them.
+
+| Extra | What you set | Guide |
+|---|---|---|
+| GitHub connect and import | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | DEPLOYMENT.md → GitHub integration |
+| Discord bot hosting and dev-server previews | A runner host + `EXECUTION_RUNNER_URL`, `EXECUTION_RUNNER_TOKEN`, `ENCRYPTION_KEY` | BOT_HOSTING_STATUS.md |
+| Correct links to deployed sites | `BACKEND_PUBLIC_URL` (your Render address) | DEPLOYMENT.md → Deployed sites |
+| Sites on your own subdomain / custom domains with HTTPS | `DEPLOY_BASE_DOMAIN`, `CUSTOM_DOMAIN_TARGET`, Caddy on a VPS | DEPLOYMENT.md → Deployed sites |
+
+On the free Vercel + Render + Neon setup, static deploys work at
+`https://YOUR-BACKEND.onrender.com/sites/<name>/` with nothing extra.
 
 ---
 
@@ -322,6 +340,17 @@ verification link is printed in the backend terminal.
 
 **Python "Loading Python (first run only)…" takes a while**: the browser downloads Python once
 (about 10 MB), then it's cached.
+
+**"Environment variables need ENCRYPTION_KEY" (503)**: set `ENCRYPTION_KEY` on the backend and restart.
+
+**Bot shows "Starting" for a long time**: it is installing packages or waiting for Discord. If the
+hint says the token was rejected, reset it in the Discord Developer Portal and save it again under
+Environment. A bot is shown Online only after Discord confirms the login.
+
+**Start bot says the runner isn't configured**: bots need a runner host. See BOT_HOSTING_STATUS.md.
+
+**Custom domain stays "waiting for DNS"**: DNS can take up to a day. Check both records with
+`nslookup -type=TXT _hive-verify.yourdomain.com` and `nslookup yourdomain.com`, then press Verify.
 
 **Live agent/terminal updates don't appear online**: set `NEXT_PUBLIC_WS_URL=wss://<render address>`
 on Vercel and redeploy (it is read at build time).

@@ -64,6 +64,58 @@ The runner itself needs the Docker socket, which is equivalent to root on that m
 
 For stronger isolation, configure Docker to use gVisor (`--runtime=runsc`) on the runner host.
 
+## Bots and dev-server previews
+
+Bots and framework previews run as long-lived jobs on the same runner (`/jobs` endpoints) on an
+isolated Docker network called `hive-jobs`. Add the host firewall rules in
+[BOT_RUNTIME_ARCHITECTURE.md](BOT_RUNTIME_ARCHITECTURE.md#firewall-note-for-self-hosting).
+Hosting options and costs: [BOT_HOSTING_STATUS.md](BOT_HOSTING_STATUS.md).
+
+## Deployed sites and custom domains
+
+Deploys are static files served by the backend:
+
+- Always at `{BACKEND_PUBLIC_URL}/sites/{slug}/` (sandboxed with a CSP so the page can't use
+  the app's cookies). Set `BACKEND_PUBLIC_URL` to the public backend address so the links
+  in the UI are right.
+- At `https://{slug}.{DEPLOY_BASE_DOMAIN}` when you set `DEPLOY_BASE_DOMAIN` and point a wildcard
+  DNS record (`*.sites.example.com`) at the backend host.
+- At a user's own domain after it is verified. Set `CUSTOM_DOMAIN_TARGET` to the host name
+  users should CNAME to (for example `sites.example.com`). A domain shows as **verified** only
+  after both the `_hive-verify.<domain>` TXT record and the CNAME/ALIAS routing check pass.
+- `MAX_DEPLOY_MB` (default 25) caps one deployment.
+
+HTTPS for those hosts needs a reverse proxy that can issue certificates on demand. With Caddy:
+
+```caddyfile
+{
+    on_demand_tls {
+        ask http://127.0.0.1:8000/api/domains/tls-allowed
+    }
+}
+
+https:// {
+    tls {
+        on_demand
+    }
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+Caddy asks `/api/domains/tls-allowed?domain=…` before getting a certificate; the backend only
+says yes for published sites and verified domains, so nobody can make you request
+certificates for random names. This doesn't work on Render's free plan (no custom proxy
+there); use it on a VPS.
+
+## GitHub integration (optional)
+
+1. GitHub → Settings → Developer settings → **OAuth Apps → New OAuth App**.
+2. Homepage URL: your `FRONTEND_URL`. Callback URL:
+   `{FRONTEND_URL}/api/integrations/github/callback`.
+3. Put the client id and a new client secret in `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`
+   on the backend and restart. Users connect under **Settings → GitHub**. Tokens are stored
+   encrypted on the server (needs `ENCRYPTION_KEY`) and never sent to the browser.
+
 ## Environment variables
 
 Every backend setting is documented in `backend/.env.example` and defined in

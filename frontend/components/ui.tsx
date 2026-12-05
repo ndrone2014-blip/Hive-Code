@@ -86,13 +86,22 @@ export function EmptyState({ icon: Icon, title, text, action }: { icon: React.El
 
 export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
     window.addEventListener("keydown", onKey);
-    ref.current?.querySelector<HTMLElement>("input,textarea,button")?.focus();
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
+  // Move focus into the dialog once, when it opens: the first field, else the first action (not the ✕).
+  useEffect(() => {
+    if (!open) return;
+    const root = ref.current;
+    const target = root?.querySelector<HTMLElement>("input:not([type=hidden]),textarea,select") ||
+      root?.querySelector<HTMLElement>("[data-modal-body] button") || root?.querySelector<HTMLElement>("button");
+    target?.focus();
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onMouseDown={onClose}>
@@ -110,7 +119,7 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
             <X className="h-4 w-4" />
           </button>
         </div>
-        {children}
+        <div data-modal-body>{children}</div>
       </div>
     </div>
   );

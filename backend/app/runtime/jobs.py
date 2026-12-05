@@ -32,6 +32,8 @@ FAIL_HINTS = [
      "The bot asks for privileged intents. Turn on 'Message Content Intent' (and Server Members if used) in the Developer Portal → Bot, or remove them from the code."),
     (re.compile(r"(DISCORD_TOKEN|TOKEN).{0,40}(not set|missing|undefined|None)|KeyError: '(DISCORD_TOKEN|TOKEN)'", re.I),
      "The bot token isn't configured. Add DISCORD_TOKEN under Environment (it is stored encrypted)."),
+    (re.compile(r"Could not find a version that satisfies|No matching distribution found|CERTIFICATE_VERIFY_FAILED|npm ERR! code E(AI_AGAIN|CONNREFUSED|TIMEDOUT|CONNRESET|CERT)|npm ERR! network", re.I),
+     "Installing your bot's packages failed because the bot host couldn't download them from PyPI or npm. Check the host's internet access (and the package names), then press Restart."),
     (re.compile(r"ModuleNotFoundError|Cannot find module|ERR_MODULE_NOT_FOUND", re.I),
      "A package is missing. Add it to requirements.txt (Python) or package.json (Node)."),
     (re.compile(r"Could not resolve host|getaddrinfo ENOTFOUND|Temporary failure in name resolution|Network is unreachable", re.I),

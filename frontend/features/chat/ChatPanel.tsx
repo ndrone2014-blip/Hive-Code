@@ -62,6 +62,7 @@ export function ChatPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<string | null>(null);
+  const [ctxFiles, setCtxFiles] = useState<string[]>([]);
   const [useFile, setUseFile] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
   const createdHere = useRef<string | null>(null); // conversation created by this panel mid-send
@@ -120,7 +121,7 @@ export function ChatPanel({
           `/conversations/${cid}/messages`,
           { content, provider, regenerate, ...(ctx || {}) },
           {
-            onMeta: (d) => setMeta(`${d.provider_label} · ${d.model}${d.source === "user" ? " · your key" : ""}`),
+            onMeta: (d) => { setMeta(`${d.provider_label} · ${d.model}${d.source === "user" ? " · your key" : ""}`); setCtxFiles(d.context_files || []); },
             onDelta: (t) =>
               setMessages((m) => {
                 const copy = m.slice();
@@ -237,6 +238,11 @@ export function ChatPanel({
                   </label>
                 )}
                 {meta && !compact && <span className="hidden text-[11px] text-mute md:inline">{meta}</span>}
+                {ctxFiles.length > 0 && (
+                  <span className="chip" title={`Files the AI read for the last answer (only the relevant ones are sent):\n${ctxFiles.join("\n")}`}>
+                    <FileCode2 className="h-3 w-3" /> {ctxFiles.length} file{ctxFiles.length > 1 ? "s" : ""} in context
+                  </span>
+                )}
               </div>
               <div className="flex gap-1.5">
                 {!busy && messages.some((m) => m.role === "assistant") && (

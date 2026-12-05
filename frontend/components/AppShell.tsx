@@ -6,9 +6,15 @@ import { usePathname, useRouter } from "next/navigation";
 import clsx from "clsx";
 import {
   BarChart3,
+  BookOpen,
   Bot,
+  Blocks,
   Code2,
   FolderKanban,
+  Rocket,
+  Search,
+  Users,
+  WifiOff,
   LayoutDashboard,
   LayoutTemplate,
   LogOut,
@@ -29,9 +35,31 @@ const NAV = [
   { href: "/workspace", label: "Workspace", icon: Code2 },
   { href: "/tools", label: "AI Tools", icon: Wrench },
   { href: "/templates", label: "Templates", icon: LayoutTemplate },
+  { href: "/deployments", label: "Deployments", icon: Rocket },
+  { href: "/teams", label: "Teams", icon: Users },
+  { href: "/extensions", label: "Extensions", icon: Blocks },
   { href: "/usage", label: "Usage", icon: BarChart3 },
+  { href: "/docs", label: "Docs", icon: BookOpen },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
+
+/** Shows a banner while the browser is offline; requests resume on their own when it's back. */
+export function NetworkBanner() {
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
+  if (!offline) return null;
+  return (
+    <div className="fixed inset-x-0 top-0 z-[60] flex items-center justify-center gap-2 bg-warn px-3 py-1 text-xs font-medium text-black" role="status">
+      <WifiOff className="h-3.5 w-3.5" /> You're offline. Unsaved edits stay in the editor; save again once you're back online.
+    </div>
+  );
+}
 
 export function useRequireAuth() {
   const { user, loading } = useAuth();
@@ -76,12 +104,18 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const items = user?.role === "admin" ? [...NAV, { href: "/admin", label: "Admin", icon: Shield }] : NAV;
   return (
     <div className="flex h-full flex-col">
-      <div className="px-4 py-5">
+      <div className="px-4 pb-3 pt-5">
         <Link href="/dashboard" onClick={onNavigate} aria-label="Dashboard">
           <Logo />
         </Link>
       </div>
-      <nav className="flex-1 space-y-0.5 px-2" aria-label="App">
+      <div className="px-2 pb-2">
+        <Link href="/search" onClick={onNavigate} className="flex items-center gap-2 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-mute hover:border-accent/50 hover:text-ink">
+          <Search className="h-4 w-4 shrink-0" /> <span className="whitespace-nowrap">Search</span>
+          <kbd className="ml-auto whitespace-nowrap rounded border border-line px-1 font-mono text-[10px]">Ctrl K</kbd>
+        </Link>
+      </div>
+      <nav className="flex-1 space-y-0.5 overflow-y-auto px-2" aria-label="App">
         {items.map((n) => {
           const active = pathname === n.href || (n.href !== "/dashboard" && pathname.startsWith(n.href));
           return (
@@ -132,9 +166,18 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, loading } = useRequireAuth();
   const [open, setOpen] = useState(false);
+  const router = useRouter();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); router.push("/search"); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
   if (loading || !user) return <PageLoader />;
   return (
     <div className="flex min-h-screen">
+      <NetworkBanner />
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-line bg-bg2/60 md:block">
         <Sidebar />
       </aside>

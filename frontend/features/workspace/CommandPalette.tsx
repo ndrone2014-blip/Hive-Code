@@ -1,0 +1,100 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import clsx from "clsx";
+import { ChevronRight, FileCode2, Hash, TerminalSquare } from "lucide-react";
+
+export type Command = { id: string; label: string; group: string; shortcut?: string; run: () => void; disabled?: boolean };
+export type SymbolHit = { name: string; kind: string; path: string; line: number };
+
+/** Fuzzy score: every query char must appear in order; contiguous runs and word starts score higher. */
+export function fuzzy(query: string, text: string): number {
+  if (!query) return 1;
+  const q = query.toLowerCase();
+  const t = text.toLowerCase();
+  let score = 0, ti = 0, run = 0;
+  for (const ch of q) {
+    const found = t.indexOf(ch, ti);
+    if (found === -1) return 0;
+    run = found === ti ? run + 1 : 1;
+    score += run * 2 + (found === 0 || "/._- ".includes(t[found - 1]) ? 3 : 0);
+    ti = found + 1;
+  }
+  return score - t.length * 0.01;
+}
+
+export function CommandPalette({ open, initial, onClose, commands, files, onOpenFile, searchSymbols }: {
+  open: boolean;
+  initial: string;
+  onClose: () => void;
+  commands: Command[];
+  files: string[];
+  onOpenFile: (path: string, line?: number) => void;
+  searchSymbols: (q: string) => Promise<SymbolHit[]>;
+}) {
+  const [q, setQ] = useState(initial);
+  const [sel, setSel] = useState(0);
+  const [symbols, setSymbols] = useState<SymbolHit[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  useEffect(() => { if (open) { setQ(initial); setSel(0); setTimeout(() => inputRef.current?.focus(), 0); } }, [open, initial]);
+
+  const mode: "commands" | "symbols" | "line" | "files" = q.startsWith(">") ? "commands" : q.startsWith("@") || q.startsWith("#") ? "symbols" : q.startsWith(":") ? "line" : "files";
+  const term = mode === "files" ? q.trim() : q.slice(1).trim();
+
+  useEffect(() => {
+    if (mode !== "symbols" || !open) return;
+    const t = setTimeout(() => searchSymbols(term).then(setSymbols).catch(() => setSymbols([])), 150);
+    return () => clearTimeout(t);
+  }, [term, mode, open, searchSymbols]);
+
+  const items = useMemo(() => {
+    if (mode === "commands") {
+      return commands.filter((c) => !c.disabled).map((c) => ({ c, s: fuzzy(term, `${c.group}: ${c.label}`) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 60)
+        .map(({ c }) => ({ key: c.id, icon: TerminalSquare, label: c.label, detail: c.group, right: c.shortcut, run: c.run }));
+    }
+    if (mode === "symbols") {
+      return symbols.slice(0, 60).map((s) => ({ key: `${s.path}:${s.line}:${s.name}`, icon: Hash, label: s.name, detail: `${s.kind} · ${s.path}:${s.line}`, right: undefined, run: () => onOpenFile(s.path, s.line) }));
+    }
+    if (mode === "line") {
+      const n = parseInt(term, 10);
+      return n > 0 ? [{ key: "line", icon: ChevronRight, label: `Go to line ${n}`, detail: "in the current file", right: undefined, run: () => onOpenFile("", n) }] : [];
+    }
+    return files.map((f) => ({ f, s: fuzzy(term, f) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 60)
+      .map(({ f }) => ({ key: f, icon: FileCode2, label: f.split("/").pop() || f, detail: f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "", right: undefined, run: () => onOpenFile(f) }));
+  }, [mode, term, commands, files, symbols, onOpenFile]);
+
+  useEffect(() => { setSel(0); }, [q]);
+  useEffect(() => { listRef.current?.children[sel]?.scrollIntoView({ block: "nearest" }); }, [sel]);
+
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/40 pt-[12vh]" onMouseDown={onClose}>
+      <div className="w-[min(640px,92vw)] overflow-hidden rounded-xl border border-line bg-card shadow-2xl" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Command palette">
+        <input ref={inputRef} className="w-full border-b border-line bg-transparent px-4 py-3 text-sm outline-none placeholder:text-mute" value={q} onChange={(e) => setQ(e.target.value)}
+          placeholder="Search files · > commands · @ symbols · : line" aria-label="Command palette input"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") onClose();
+            else if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(s + 1, items.length - 1)); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
+            else if (e.key === "Enter") { e.preventDefault(); const it = items[sel]; if (it) { onClose(); it.run(); } }
+          }} />
+        <ul ref={listRef} className="max-h-[50vh] overflow-y-auto py-1" role="listbox">
+          {items.map((it, i) => (
+            <li key={it.key} role="option" aria-selected={i === sel}>
+              <button className={clsx("flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm", i === sel ? "bg-accent/20" : "hover:bg-card2")} onMouseEnter={() => setSel(i)} onClick={() => { onClose(); it.run(); }}>
+                <it.icon className="h-4 w-4 shrink-0 text-mute" />
+                <span className="truncate">{it.label}</span>
+                <span className="truncate text-xs text-mute">{it.detail}</span>
+                {it.right && <kbd className="ml-auto shrink-0 rounded border border-line px-1.5 font-mono text-[10px] text-mute">{it.right}</kbd>}
+              </button>
+            </li>
+          ))}
+          {items.length === 0 && <li className="px-4 py-3 text-sm text-mute">{mode === "symbols" && !term ? "Type a function or class name." : "No matches."}</li>}
+        </ul>
+        <div className="border-t border-line px-4 py-1.5 text-[11px] text-mute">↑↓ to move · Enter to run · Esc to close · type <b>&gt;</b> for commands, <b>@</b> for symbols, <b>:</b> for a line</div>
+      </div>
+    </div>
+  );
+}
