@@ -3,20 +3,14 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Cloud, ExternalLink, KeyRound, Laptop, RotateCcw, Trash2 } from "lucide-react";
+import { CheckCircle2, Cloud, ExternalLink, Laptop, RotateCcw, Trash2 } from "lucide-react";
 import { del, get, patch, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { bytes, timeAgo } from "@/lib/format";
-import type { ProviderInfo, User } from "@/lib/types";
+import type { User } from "@/lib/types";
 import { PageHeader } from "@/components/AppShell";
 import { ErrorBox, NoticeBox, Spinner, useDialogs } from "@/components/ui";
 
-const KEY_LINKS: Record<string, { url: string; hint: string }> = {
-  gemini: { url: "https://aistudio.google.com/apikey", hint: "Free key from Google AI Studio" },
-  groq: { url: "https://console.groq.com/keys", hint: "Free key from the Groq console" },
-  openrouter: { url: "https://openrouter.ai/keys", hint: "Free models available with a free account" },
-  ollama: { url: "https://ollama.com/download", hint: "Your own Ollama server URL (must be reachable from the Hive server)" },
-};
 
 function Section({ id, title, children, desc }: { id?: string; title: string; desc?: string; children: React.ReactNode }) {
   return (
