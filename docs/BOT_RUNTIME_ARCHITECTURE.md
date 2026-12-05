@@ -83,3 +83,9 @@ start with the current files and env, so code and env changes take effect.
 
 `EXECUTION_RUNNER_URL` empty → start returns 503 with a pointer to BOT_HOSTING_STATUS.md.
 The Bot view still lets you edit, and shows the same message.
+
+## Master expansion notes (2026-12-05)
+
+- The Integrations page has a Discord connector that checks a bot token with `GET /users/@me` before showing it as connected. For hosting, keep the token in the project's Environment panel (encrypted); the connector only verifies it.
+- Project AI memory (workspace → AI memory & privacy) is a good place for bot rules such as "slash commands only"; the AI reads it in every chat about the project.
+- Status is unchanged: a bot only shows **Online** after the running process reports Discord's READY event. Always-on hosting needs a Docker runner host, which free Render doesn't provide (Blocked by external configuration).

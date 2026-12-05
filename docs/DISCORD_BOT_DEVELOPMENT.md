@@ -79,3 +79,9 @@ hint) and, if you have an AI key, an explanation of the masked log.
 - Default limits per bot: 384 MB memory, half a CPU, 256 processes; at most 2 bots/previews
   running per user (an admin can change this in **Admin → Limits**).
 - Voice (audio) bots aren't tested and may need extra system packages.
+
+## Master expansion notes (2026-12-05)
+
+- The Integrations page has a Discord connector that checks a bot token with `GET /users/@me` before showing it as connected. For hosting, keep the token in the project's Environment panel (encrypted); the connector only verifies it.
+- Project AI memory (workspace → AI memory & privacy) is a good place for bot rules such as "slash commands only"; the AI reads it in every chat about the project.
+- Status is unchanged: a bot only shows **Online** after the running process reports Discord's READY event. Always-on hosting needs a Docker runner host, which free Render doesn't provide (Blocked by external configuration).
