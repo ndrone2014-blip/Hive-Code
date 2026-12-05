@@ -6,6 +6,11 @@
   command = "npm run build"
   publish = ".next"
 
+# Netlify's Next.js runtime. It turns the build into server functions; without it Netlify only
+# uploads the raw .next folder and every page is "Page not found".
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
 [build.environment]
   NODE_VERSION = "22"
   NEXT_TELEMETRY_DISABLED = "1"

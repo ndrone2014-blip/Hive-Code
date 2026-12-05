@@ -22,3 +22,6 @@ next-env.d.ts
 # copied from node_modules at install time
 frontend/public/monaco/
 frontend/public/pyodide/
+
+# Netlify local build output
+.netlify/
