@@ -68,6 +68,25 @@ def usage_summary(user: User = Depends(get_current_user), db: Session = Depends(
     return usage.summary(db, user.id)
 
 
+@router.get("/notifications/preferences")
+def get_notification_prefs(user: User = Depends(get_current_user)):
+    from app.services.events import ALWAYS_ON, NOTIFICATION_GROUPS, notification_prefs
+
+    prefs = notification_prefs(user.preferences)
+    return {"groups": [{"id": g, "label": d["label"], "enabled": prefs[g]} for g, d in NOTIFICATION_GROUPS.items()],
+            "always_on": "Account and security notices are always on."}
+
+
+@router.put("/notifications/preferences")
+def put_notification_prefs(body: dict[str, bool], user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.services.events import NOTIFICATION_GROUPS
+
+    clean = {k: bool(v) for k, v in body.items() if k in NOTIFICATION_GROUPS}
+    user.preferences = {**(user.preferences or {}), "notifications": {**((user.preferences or {}).get("notifications") or {}), **clean}}
+    db.commit()
+    return get_notification_prefs(user)
+
+
 @router.get("/notifications")
 def notifications(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.execute(

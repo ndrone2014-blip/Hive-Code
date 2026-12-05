@@ -115,6 +115,12 @@ Allowed test programs: python, pytest, node, lua, ruby, npm test. No network or 
 If no changes are needed, return an empty "changes" list and explain in "summary"."""
 
 
+def _memory(db: Session, project: Project) -> str:
+    from app.memory.routes import context_text
+
+    return context_text(db, project) or ""
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -294,7 +300,7 @@ class AgentWorkflow:
             {"role": "user", "content": (
                 f"Project: {project.name} (language: {project.language})\nMode: {mode}\nTask from the user: {run.request}\n\n"
                 f"Project summary:\n{ctx['summary']}\n\nFiles ranked most relevant to the task:\n{relevant or '(none)'}\n\n"
-                f"File tree:\n{tree}\n\nDependencies:\n{deps}\n\n{extra}\n\n{self._history_context(db, run)}"
+                f"File tree:\n{tree}\n\nDependencies:\n{deps}\n\n{extra}\n\n{self._history_context(db, run)}\n\n{_memory(db, project)}"
             )},
         ]
         convo = base + [{"role": "user", "content": EXPLORE_PROMPT}]

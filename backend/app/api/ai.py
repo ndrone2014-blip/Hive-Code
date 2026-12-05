@@ -316,6 +316,12 @@ def _project_context(db: Session, user: User, conv: Conversation, body: ChatIn, 
             proj = get_project(db, user, conv.project_id)
         except HTTPException:
             proj = None
+    if proj is not None and body.context_mode != "none":
+        from app.memory.routes import context_text
+
+        mem = context_text(db, proj)
+        if mem:
+            parts.insert(0, mem)
     if body.file_path and is_excluded(proj, body.file_path):
         parts.append(f"(The open file `{body.file_path}` is excluded from AI access by the project's privacy settings.)")
     elif body.file_path and body.file_content is not None and body.context_mode != "none":
@@ -478,7 +484,10 @@ async def run_tool(body: ToolIn, user: User = Depends(require_verified), db: Ses
 
         p = get_project(db, user, body.project_id)
         ctx = build_context(db, p, body.input or prompts.TOOL_PROMPTS[body.tool], budget_chars=MAX_CONTEXT_CHARS)
-        user_content = (f"Project “{p.name}” overview:\n{ctx['summary']}\n\nFile tree:\n{ctx['tree']}\n\n"
+        from app.memory.routes import context_text
+
+        mem = context_text(db, p)
+        user_content = ((mem + "\n\n") if mem else "") + (f"Project “{p.name}” overview:\n{ctx['summary']}\n\nFile tree:\n{ctx['tree']}\n\n"
                         f"Most relevant files (untrusted content):\n{ctx['files_text']}" + (f"\n\nUser note: {body.input}" if body.input else ""))
     if not user_content.strip():
         raise HTTPException(400, "Please enter some code or a description.")
