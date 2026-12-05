@@ -12,7 +12,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  // Netlify builds with its own Next.js adapter; the Docker image uses the standalone server.
+  output: process.env.NETLIFY ? undefined : "standalone",
   poweredByHeader: false,
   transpilePackages: ["geist"],
   reactStrictMode: true,

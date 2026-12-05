@@ -50,7 +50,7 @@ docker compose up --build         # then open http://localhost:3000
 ```
 
 No Docker? See **[docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md)**, which also covers getting the
-free keys and putting the site online for $0 (Vercel + Render + Neon).
+free keys and putting the site online for $0 (Netlify + Render + Neon).
 
 ## Repository layout
 
@@ -69,7 +69,7 @@ backend/             FastAPI + SQLAlchemy 2 + Alembic + Postgres
   app/admin app/api  admin, AI endpoints, dashboard, usage, Drive
   tests/             pytest suite
 workers/execution/   sandbox runner service + locked-down sandbox image
-infrastructure/      Render blueprint, Vercel notes
+infrastructure/      Render blueprint, Netlify notes
 scripts/             secrets generator, local setup, sandbox test
 docs/                setup, architecture, API, security, deployment, status
 ```

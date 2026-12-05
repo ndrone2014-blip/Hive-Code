@@ -4,16 +4,20 @@ Hive Code is three deployable pieces plus an optional fourth:
 
 | Piece | Folder | Image / runtime | Needs |
 |-------|--------|-----------------|-------|
-| Frontend | `frontend/` | Next.js 16 (Vercel, or `frontend/Dockerfile`) | `BACKEND_URL`, `NEXT_PUBLIC_WS_URL` |
+| Frontend | `frontend/` | Next.js 16 (Netlify, or `frontend/Dockerfile`) | `BACKEND_URL`, `NEXT_PUBLIC_WS_URL` |
 | Backend API | `backend/` | `backend/Dockerfile` (runs `alembic upgrade head`, then uvicorn on `$PORT`) | Postgres + env vars |
 | Database | — | PostgreSQL 15+ | — |
 | Execution runner *(optional)* | `workers/execution/` | `workers/execution/Dockerfile` + `workers/execution/sandbox` image | A Docker daemon |
 
-The browser only talks to the frontend's origin: Next.js rewrites `/api/*` to `BACKEND_URL`,
-so session cookies are first-party. WebSockets (live agent and terminal events) connect directly
+The browser only talks to the frontend's origin: `/api/*` is forwarded to `BACKEND_URL`, so
+session cookies are first-party. On Netlify the forwarding is done by the edge function
+`frontend/netlify/edge-functions/api-proxy.ts` (route set in the root `netlify.toml`), which
+streams responses (AI answers, SSE) and sets `X-Forwarded-For` to the real client IP. Netlify's
+plain proxy rewrites time out after 26 s and can buffer streams, which is why an edge function is
+used. Locally and in Docker, Next.js rewrites do the same job. WebSockets (live agent and terminal events) connect directly
 to the backend at `NEXT_PUBLIC_WS_URL`, authenticated by a 60-second single-use ticket, not cookies.
 
-## Free path: Vercel + Render + Neon
+## Free path: Netlify + Render + Neon
 
 The beginner walkthrough is in [SETUP_GUIDE.md](SETUP_GUIDE.md) Part 3. Summary:
 
@@ -22,14 +26,17 @@ The beginner walkthrough is in [SETUP_GUIDE.md](SETUP_GUIDE.md) Part 3. Summary:
 2. **Render**: Blueprint from `infrastructure/deployment/render.yaml` (free web service, Docker
    runtime, `rootDir: backend`). Set `STORAGE_BACKEND=database` (already in the blueprint) because
    the free disk is wiped on every restart.
-3. **Vercel**: root directory `frontend`, env `BACKEND_URL=https://<render>`,
-   `NEXT_PUBLIC_WS_URL=wss://<render>`.
-4. Set `FRONTEND_URL` and `CORS_ORIGINS` on Render to the Vercel URL, and register
+3. **Netlify**: import the repo; `netlify.toml` sets base `frontend`. Env `BACKEND_URL=https://<render>`,
+   `NEXT_PUBLIC_WS_URL=wss://<render>`. No secrets on Netlify: AI keys, OAuth secrets and
+   `ENCRYPTION_KEY` stay on Render.
+4. Set `FRONTEND_URL` and `CORS_ORIGINS` on Render to the Netlify URL, and register
    `<FRONTEND_URL>/api/auth/google/callback` in Google Cloud.
 
 Limits of the free path: the Render service sleeps after 15 idle minutes (cold start about a
-minute); there is no server sandbox, so code runs in the browser (Python/JS/TS); Vercel Hobby is
-for non-commercial use. In-process rate limiting and WebSocket pub/sub assume **one backend
+minute); there is no server sandbox, so code runs in the browser (Python/JS/TS); the Netlify free plan
+is 300 credits a month with a hard stop (production deploys 15 credits each, 1 GB bandwidth 20);
+the edge proxy must get response headers from Render within 40 s, so keep Render awake with an
+uptime ping (SETUP_GUIDE 3.5). In-process rate limiting and WebSocket pub/sub assume **one backend
 instance**, which is what the free plan gives you.
 
 ## Self-hosted: Docker Compose

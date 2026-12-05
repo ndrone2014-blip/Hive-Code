@@ -8,7 +8,7 @@ You will:
 
 1. Get the free accounts and keys you need (about 20 minutes, once).
 2. Run Hive Code on your computer to try it.
-3. Put it online (Neon database + Render backend + Vercel website).
+3. Put it online (Neon database + Render backend + Netlify website).
 
 If something goes wrong, jump to [Troubleshooting](#troubleshooting) at the end.
 
@@ -95,7 +95,7 @@ Google Drive. You need your website address for this, so if you are only testing
 6. **Clients → Create client** → *Web application*, name `Hive Code web`.
    Under **Authorized redirect URIs** add:
    - `http://localhost:3000/api/auth/google/callback`
-   - later also `https://YOUR-SITE.vercel.app/api/auth/google/callback`
+   - later also `https://YOUR-SITE.netlify.app/api/auth/google/callback`
 7. Create → copy **Client ID** → `GOOGLE_CLIENT_ID` and **Client secret** → `GOOGLE_CLIENT_SECRET`.
 
 ### 1.4 Email (verification and password reset) with Gmail
@@ -201,7 +201,9 @@ The free setup is three services:
 |-------|---------|-----------------|
 | Database | **Neon** (neon.tech) | Free Postgres with 0.5 GB storage; does not expire |
 | Backend API | **Render** (render.com) | Free web service; **sleeps after 15 minutes idle** and takes about a minute to wake up |
-| Website | **Vercel** (vercel.com) | Hobby plan is free for personal, non-commercial projects |
+| Website | **Netlify** (netlify.com) | Free plan: 300 credits a month with a hard stop (no surprise bill). See 3.4 for what uses credits |
+
+Netlify can't run the Python backend, which is why the backend lives on Render and the website on Netlify.
 
 (Render's own free Postgres is deleted after 30 days, which is why the database is on Neon.)
 
@@ -234,10 +236,12 @@ git push -u origin main
    `infrastructure/deployment/render.yaml` → Continue.
 3. Render asks for the values marked secret. Fill in:
    - `DATABASE_URL`: from Neon
-   - `FRONTEND_URL` and `CORS_ORIGINS`: your Vercel address. If you don't know it yet, put
-     `https://hive-code.vercel.app` and fix it after step 3.4.
+   - `FRONTEND_URL` and `CORS_ORIGINS`: your Netlify address. If you don't know it yet, put
+     `https://hive-code.netlify.app` and fix it after step 3.4.
    - `ENCRYPTION_KEY`: from your keys file
-   - AI keys, Google ID/secret, `ADMIN_EMAILS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
+   - **AI keys go here, on Render** (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`), not on
+     Netlify. The website never sees them.
+   - Google ID/secret, `ADMIN_EMAILS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
 4. **Apply**. The first deploy takes a few minutes. It runs the database migrations automatically.
 5. Copy your backend address, e.g. `https://hive-code-api.onrender.com`, and check
    `https://hive-code-api.onrender.com/api/health` shows `"ok":true`.
@@ -246,20 +250,47 @@ git push -u origin main
 **Docker**, Instance type **Free**, health check path `/api/health`, and add the environment
 variables from `infrastructure/deployment/render.yaml` by hand, plus `SECRET_KEY` from your keys file.)*
 
-### 3.4 Website on Vercel
+### 3.4 Website on Netlify
 
-1. Sign up at https://vercel.com with GitHub → **Add New → Project** → import your repo.
-2. **Root Directory**: `frontend`. Framework: Next.js (detected).
-3. **Environment Variables**:
-   - `BACKEND_URL` = `https://hive-code-api.onrender.com` (your Render address)
+The repo already has a `netlify.toml` at its root, so Netlify knows to build the `frontend`
+folder. It also sets up a small forwarder (`frontend/netlify/edge-functions/api-proxy.ts`) that
+passes every `/api/...` request to your Render backend. That keeps sign-in cookies on your
+website's own address and lets AI answers stream in word by word.
+
+1. Sign up at https://netlify.com with GitHub → **Add new project → Import an existing project**
+   → GitHub → pick `Hive-Code`.
+2. Leave the build settings as Netlify shows them (they come from `netlify.toml`: base directory
+   `frontend`, build command `npm run build`). Pick the `main` branch.
+3. **Environment variables** (Add environment variables → Add a single variable):
+   - `BACKEND_URL` = `https://hive-code-api.onrender.com` (your Render address, no slash at the end)
    - `NEXT_PUBLIC_WS_URL` = `wss://hive-code-api.onrender.com`
-4. **Deploy**. Your site is at something like `https://hive-code.vercel.app`.
+
+   These two are the only ones Netlify needs. **Don't put AI keys, Google secrets or any other
+   secret on Netlify**, and never in a variable starting with `NEXT_PUBLIC_` (those are sent to
+   every visitor's browser). Secrets live on Render (step 3.3).
+4. **Deploy**. Your site is at something like `https://hive-code.netlify.app`
+   (rename it under **Project configuration → Change project name**).
 5. Go back to Render → your service → **Environment** and make sure `FRONTEND_URL` and
    `CORS_ORIGINS` are exactly this address (no slash at the end). Save (it redeploys).
-6. In Google Cloud (step 1.3.6) add `https://hive-code.vercel.app/api/auth/google/callback`
-   as an authorized redirect URI, and **Publish** the app.
+6. In Google Cloud (step 1.3.6) add `https://hive-code.netlify.app/api/auth/google/callback`
+   as an authorized redirect URI, and **Publish** the app. If you use GitHub connect, set the
+   GitHub OAuth app's callback to `https://hive-code.netlify.app/api/integrations/github/callback`.
+7. Open `https://hive-code.netlify.app/api/health`. It should show `"ok":true`. If it says the site
+   isn't connected to its backend, `BACKEND_URL` is missing: add it and redeploy.
 
-Open your site, sign in with Google, and you're live. 🎉
+Open your site, sign in with Google, and you're live.
+
+**Netlify free credits.** The free plan gives 300 credits a month and pauses the site (no bill)
+if you run out. Roughly: each production deploy costs 15 credits, 1 GB of visitor downloads costs
+20, and 10,000 requests cost 2. Deploy previews don't count. The editor (Monaco, about 18 MB) and
+in-browser Python (about 13 MB) are cached by each visitor after their first load, but a new
+visitor downloads them once, so 300 credits is roughly 15 GB of traffic. Push changes in batches
+rather than one deploy per tiny edit. Check usage under **Team → Usage & billing**.
+
+**If the first request after a quiet spell fails.** Netlify waits up to 40 seconds for the backend
+to start answering, and a sleeping Render free service can take about a minute to wake. The site
+then shows "The backend didn't answer… try again in a minute". Step 3.5 keeps the backend awake
+so this doesn't happen.
 
 ### 3.5 Optional: keep the backend awake
 
@@ -309,7 +340,7 @@ All of these are optional; the app works without them.
 | Correct links to deployed sites | `BACKEND_PUBLIC_URL` (your Render address) | DEPLOYMENT.md → Deployed sites |
 | Sites on your own subdomain / custom domains with HTTPS | `DEPLOY_BASE_DOMAIN`, `CUSTOM_DOMAIN_TARGET`, Caddy on a VPS | DEPLOYMENT.md → Deployed sites |
 
-On the free Vercel + Render + Neon setup, static deploys work at
+On the free Netlify + Render + Neon setup, static deploys work at
 `https://YOUR-BACKEND.onrender.com/sites/<name>/` with nothing extra.
 
 ---
@@ -326,7 +357,7 @@ On the free Vercel + Render + Neon setup, static deploys work at
 **Audience → Test users**, or publish the app.
 
 **Signed in but immediately signed out on the live site**: `COOKIE_SECURE=true` needs `https`
-(Vercel is https, so this means `FRONTEND_URL` doesn't match the address you opened).
+(Netlify is https, so this means `FRONTEND_URL` doesn't match the address you opened).
 
 **Render says "Refusing to start in production without …"**: set the variables it lists
 (`SECRET_KEY` 32+ characters, `ENCRYPTION_KEY`, `COOKIE_SECURE=true`).
@@ -337,6 +368,19 @@ On the free Vercel + Render + Neon setup, static deploys work at
 verification link is printed in the backend terminal.
 
 **First load is slow online**: Render is waking up (about a minute). See 3.5.
+
+**Netlify shows "The site isn't connected to its backend yet"**: add `BACKEND_URL` under
+**Project configuration → Environment variables** on Netlify, then **Deploys → Trigger deploy**.
+
+**Netlify shows "The backend didn't answer"**: Render was asleep or is redeploying. Wait a minute
+and reload; set up the uptime ping in 3.5 so it stays awake.
+
+**Netlify build fails**: check the deploy log. The base directory must be `frontend` (it comes from
+`netlify.toml` at the repo root; don't override it in the Netlify UI).
+
+**Netlify site paused, "usage limit reached"**: the free 300 credits ran out for the month.
+It comes back next month, or check **Usage & billing** for what used them (usually deploys or
+bandwidth).
 
 **Python "Loading Python (first run only)…" takes a while**: the browser downloads Python once
 (about 10 MB), then it's cached.
@@ -353,4 +397,4 @@ Environment. A bot is shown Online only after Discord confirms the login.
 `nslookup -type=TXT _hive-verify.yourdomain.com` and `nslookup yourdomain.com`, then press Verify.
 
 **Live agent/terminal updates don't appear online**: set `NEXT_PUBLIC_WS_URL=wss://<render address>`
-on Vercel and redeploy (it is read at build time).
+on Netlify and redeploy (it is read at build time).

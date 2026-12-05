@@ -19,7 +19,7 @@ services:
       - key: DATABASE_URL
         sync: false              # your Neon connection string
       - key: FRONTEND_URL
-        sync: false              # e.g. https://hive-code.vercel.app
+        sync: false              # e.g. https://hive-code.netlify.app
       - key: CORS_ORIGINS
         sync: false              # same as FRONTEND_URL
       - key: SECRET_KEY

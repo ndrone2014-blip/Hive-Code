@@ -25,7 +25,7 @@ _Last updated: 2026-12-05_
 ## Where bots can run
 
 Bots need the **sandbox runner** (`workers/execution`, needs Docker) running somewhere that
-stays on. The free Vercel + Render + Neon setup has **no runner**, so on that setup you can
+stays on. The free Netlify + Render + Neon setup has **no runner**, so on that setup you can
 write bots but the Start button explains that hosting isn't configured.
 
 | Option | Cost | Trade-offs |

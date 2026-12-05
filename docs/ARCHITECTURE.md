@@ -1,7 +1,7 @@
 # Architecture
 
 ```
- Browser ──────────────► Next.js frontend (Vercel / container)
+ Browser ──────────────► Next.js frontend (Netlify / container)
    │  same origin           │  /api/*  rewrite
    │                        ▼
    │                   FastAPI backend ──► PostgreSQL (users, projects, files*, chats, runs, audit)

@@ -27,7 +27,8 @@ Verified means it was run here, not just written.
 | Google sign-in and Drive backup/restore | Needs your Google Cloud OAuth client | Follow SETUP_GUIDE 1.3, sign in with Google, then Settings → Google Drive → Back up |
 | Sending email over SMTP | No SMTP account here (dev mode prints links to the log, which was used) | Set Gmail SMTP, register a new account, check the inbox |
 | `docker compose up` of the full stack and the frontend Dockerfile | The build environment blocks package downloads inside Docker builds | Run `docker compose up --build` on your computer |
-| Live hosting on Vercel + Render + Neon | Needs your accounts | SETUP_GUIDE Part 3 |
+| Live hosting on Netlify + Render + Neon | Needs your accounts | SETUP_GUIDE Part 3 |
+| Netlify `/api` edge proxy on Netlify's real edge | Tested locally with Deno against the real backend (sign-up cookies, CSRF, uploads, zip download, streaming, client IP) and an offline `netlify build` produced the bundle; not run on Netlify itself | Deploy, open `/api/health`, sign in, ask the Assistant something and watch it stream |
 | GitHub connect / repo import from GitHub | Needs your GitHub OAuth app | DEPLOYMENT.md → GitHub integration |
 | A real Discord bot going Online | This environment blocks Discord and PyPI/npm | Runner host with internet, then BOT_HOSTING_STATUS.md |
 | Framework dev-server previews (Vite, Next.js…) | Need npm/pip downloads, blocked here | Start a preview on a runner host with internet |

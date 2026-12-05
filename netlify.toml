@@ -1,0 +1,33 @@
+# Netlify settings for the Hive Code website (the Next.js app in frontend/).
+# The backend (FastAPI) runs on Render and the database on Neon; see docs/SETUP_GUIDE.md, Part 3.
+
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+# /api/* is forwarded to the backend (BACKEND_URL) by frontend/netlify/edge-functions/api-proxy.ts.
+# It streams, so AI answers arrive token by token, and the browser only ever talks to this site.
+[[edge_functions]]
+  path = "/api/*"
+  function = "api-proxy"
+
+# Monaco and Pyodide are large, versioned files that never change under the same name.
+[[headers]]
+  for = "/monaco/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/pyodide/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/brand/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
