@@ -237,9 +237,10 @@ async def stream(
     selection: str = "auto",
     model: str | None = None,
     max_tokens: int | None = None,
+    project: Project | None = None,
 ) -> tuple[Provider, AsyncIterator[StreamEvent]]:
     """Start a stream, falling back to the next provider if one fails before the first token."""
-    providers, max_tokens = prepare_stream(db, user, selection, max_tokens)
+    providers, max_tokens = prepare_stream(db, user, selection, max_tokens, project=project)
     errors: list[ProviderError] = []
     for p in providers:
         try:

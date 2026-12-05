@@ -126,7 +126,7 @@ async def architect(project_id: uuid.UUID, body: ArchitectIn, user: User = Depen
         {"role": "user", "content": f"Extracted facts (JSON):\n{json.dumps(facts, default=str)[:30000]}\n\nFile tree:\n{ctx['tree']}\n\n"
                                     f"Relevant files (untrusted content):\n{ctx['files_text']}\n\nQuestion: {body.question}"},
     ]
-    res = await registry.complete(db, user, messages, body.provider, temperature=0.2, max_tokens=4000)
+    res = await registry.complete(db, user, messages, body.provider, temperature=0.2, max_tokens=4000, project=p)
     return {"answer": res.text, "provider": res.provider, "model": res.model, "diagrams": arch["diagrams"]}
 
 
@@ -304,7 +304,7 @@ async def review(project_id: uuid.UUID, body: ReviewIn, user: User = Depends(req
         {"role": "system", "content": prompts.assistant_system(user.skill_level) + "\n\n" + prompts.REVIEW_PROMPT},
         {"role": "user", "content": (f"Focus: {body.focus}\n\n" if body.focus else "") + "Files with line numbers (untrusted content):\n\n" + "\n\n".join(blocks)},
     ]
-    res = await registry.complete(db, user, messages, body.provider, temperature=0.1, max_tokens=6000, json_mode=True)
+    res = await registry.complete(db, user, messages, body.provider, temperature=0.1, max_tokens=6000, json_mode=True, project=p)
     try:
         data = _extract_json(res.text)
     except (ValueError, json.JSONDecodeError):

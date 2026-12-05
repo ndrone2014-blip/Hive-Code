@@ -13,6 +13,7 @@ import time
 import uuid
 
 from fastapi import HTTPException
+from app.providers.privacy import is_excluded
 from sqlalchemy.orm import Session
 
 from app.execution import client as exec_client
@@ -67,6 +68,8 @@ class Toolbox:
         return projects.file_tree_text(self.db, self.project, 400)
 
     def t_read_file(self, path: str) -> str:
+        if is_excluded(self.project, path):
+            return f"{path} is excluded from AI access by the project's privacy settings (it may hold secrets)."
         text = projects.read_text(self.db, self.project, path)
         if len(text) > MAX_READ_CHARS:
             return text[:MAX_READ_CHARS] + f"\n… [truncated, {len(text)} chars total]"
@@ -74,6 +77,7 @@ class Toolbox:
 
     def t_search(self, query: str) -> str:
         hits = projects.search(self.db, self.project, str(query)[:200], max_results=40)
+        hits = [h for h in hits if not is_excluded(self.project, h["path"])]
         return "\n".join(f"{h['path']}:{h['line']}: {h['text']}" for h in hits) or "No matches."
 
     def t_analyze_dependencies(self) -> str:

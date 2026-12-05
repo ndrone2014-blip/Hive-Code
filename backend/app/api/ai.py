@@ -41,10 +41,118 @@ def providers(user: User = Depends(get_current_user), db: Session = Depends(get_
     return {"providers": registry.provider_status(db, user)}
 
 
+@router.get("/ai/catalog")
+def provider_catalog(user: User = Depends(get_current_user)):
+    """What each provider offers, its free tier (as documented, with the date it was checked) and links."""
+    from app.providers.catalog import CATALOG
+
+    return {"providers": [CATALOG[n].public() for n in PROVIDER_NAMES]}
+
+
+def _provider_for(db: Session, user: User, name: str):
+    if name not in PROVIDER_NAMES:
+        raise HTTPException(404, "Unknown provider.")
+    p = next((p for p in registry.available_providers(db, user) if p.name == name), None)
+    if p is None:
+        raise HTTPException(400, "Add a key for this provider first (or turn it back on).")
+    return p
+
+
+@router.get("/ai/providers/{name}/models")
+async def provider_models(name: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Models the key can use, asked from the provider itself. Providers without a models API
+    return the catalog's suggested models and say so."""
+    from app.providers.catalog import CATALOG
+
+    p = _provider_for(db, user, name)
+    info = CATALOG[name]
+    if not info.models_endpoint:
+        return {"models": [m for m in (info.model, info.fast_model) if m], "source": "catalog",
+                "note": f"{info.label} has no API that lists models, so these are Hive Code's suggestions. "
+                        f"Any model name from {info.label}'s docs can be typed in."}
+    if not limiter.hit(f"models:{user.id}", 20, 60):
+        raise HTTPException(429, "Too many model lookups. Try again in a minute.")
+    try:
+        models = await p.list_models()
+    except ProviderError as e:
+        registry.note_failure(name, e)
+        raise HTTPException(502, e.public())
+    return {"models": sorted(set(models))[:500], "source": "provider"}
+
+
+@router.post("/ai/providers/{name}/test")
+async def test_provider(name: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not limiter.hit(f"ptest:{user.id}", 10, 60):
+        raise HTTPException(429, "Too many tests. Try again in a minute.")
+    p = _provider_for(db, user, name)
+    health = await p.health()
+    audit(db, "ai", "provider_tested", actor_id=user.id, target=name, detail={"ok": bool(health.get("ok"))})
+    return {"source": p.source, "model": p.model, **health}
+
+
+class AIPrefsIn(BaseModel):
+    order: list[str] = Field(default_factory=list, max_length=20)
+    disabled: list[str] = Field(default_factory=list, max_length=20)
+    models: dict[str, str] = Field(default_factory=dict)
+
+
+@router.get("/ai/preferences")
+def get_ai_prefs(user: User = Depends(get_current_user)):
+    return {**registry.user_ai_prefs(user), "effective_order": registry.provider_order(user)}
+
+
+@router.put("/ai/preferences")
+def put_ai_prefs(body: AIPrefsIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    bad = [n for n in body.order + body.disabled + list(body.models) if n not in PROVIDER_NAMES]
+    if bad:
+        raise HTTPException(400, f"Unknown provider: {bad[0]}")
+    models = {k: v.strip()[:120] for k, v in body.models.items() if v.strip()}
+    if any(not re.match(r"^[\w@:./+-]+$", v) for v in models.values()):
+        raise HTTPException(400, "Model names can only use letters, numbers and @ : . / + - _")
+    seen: list[str] = []
+    for n in body.order:
+        if n not in seen:
+            seen.append(n)
+    user.preferences = {**(user.preferences or {}), "ai": {"order": seen, "disabled": sorted(set(body.disabled)), "models": models}}
+    db.commit()
+    return get_ai_prefs(user)
+
+
+class ProjectAIPolicyIn(BaseModel):
+    enabled: bool = True
+    providers: list[str] | None = None
+    exclude: list[str] = Field(default_factory=list, max_length=50)
+
+
+@router.get("/projects/{project_id}/ai-policy")
+def get_ai_policy(project_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.providers.privacy import policy
+
+    return policy(get_project(db, user, project_id))
+
+
+@router.put("/projects/{project_id}/ai-policy")
+def put_ai_policy(project_id: uuid.UUID, body: ProjectAIPolicyIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.providers.privacy import policy
+
+    p = get_project(db, user, project_id, need="owner")
+    if body.providers is not None and any(n not in PROVIDER_NAMES for n in body.providers):
+        raise HTTPException(400, "Unknown provider.")
+    globs = [g.strip()[:120] for g in body.exclude if g.strip()]
+    p.settings = {**(p.settings or {}), "ai": {"enabled": body.enabled,
+                                              "providers": sorted(set(body.providers)) if body.providers is not None else None,
+                                              "exclude": globs}}
+    db.commit()
+    audit(db, "security", "project_ai_policy_changed", actor_id=user.id, target=str(p.id),
+          detail={"enabled": body.enabled, "providers": body.providers})
+    return policy(p)
+
+
 class CredentialIn(BaseModel):
     provider: str
     api_key: str = Field(default="", max_length=400)
     base_url: str | None = Field(default=None, max_length=300)
+    account_id: str | None = Field(default=None, max_length=64)
 
 
 @router.get("/ai/credentials")
@@ -64,6 +172,8 @@ async def save_credential(body: CredentialIn, user: User = Depends(get_current_u
         if not body.base_url or not re.match(r"^https?://", body.base_url):
             raise HTTPException(400, "Enter your Ollama URL, for example https://my-ollama.example.com/v1")
         key = key or "-"
+    if body.provider == "cloudflare" and not re.match(r"^[0-9a-f]{32}$", (body.account_id or "").strip()):
+        raise HTTPException(400, "Enter your Cloudflare account ID (32 letters and numbers, shown in the Cloudflare dashboard).")
     try:
         enc = encrypt_secret(key, associated_data=f"{user.id}:{body.provider}")
     except EncryptionUnavailable as e:
@@ -76,7 +186,8 @@ async def save_credential(body: CredentialIn, user: User = Depends(get_current_u
         db.add(row)
     row.secret_enc = enc
     row.hint = mask_secret(key) if key != "-" else ""
-    row.base_url = body.base_url if body.provider == "ollama" else None
+    # For Cloudflare the account ID (not secret) is kept in base_url; the registry builds the URL from it.
+    row.base_url = body.base_url if body.provider == "ollama" else (body.account_id.strip() if body.provider == "cloudflare" else None)
     db.commit()
     audit(db, "security", "credential_saved", actor_id=user.id, target=body.provider)
     # Check that it works right away so the user gets instant feedback.
@@ -197,7 +308,17 @@ def _project_context(db: Session, user: User, conv: Conversation, body: ChatIn, 
                 parts.append(f"Project “{p.name}” ({p.language}). Files:\n{projects.file_tree_text(db, p, 150)}")
         except HTTPException:
             pass
-    if body.file_path and body.file_content is not None and body.context_mode != "none":
+    from app.providers.privacy import is_excluded
+
+    proj = None
+    if conv.project_id:
+        try:
+            proj = get_project(db, user, conv.project_id)
+        except HTTPException:
+            proj = None
+    if body.file_path and is_excluded(proj, body.file_path):
+        parts.append(f"(The open file `{body.file_path}` is excluded from AI access by the project's privacy settings.)")
+    elif body.file_path and body.file_content is not None and body.context_mode != "none":
         parts.append(f"Open file `{body.file_path}`:\n```\n{body.file_content[:MAX_CONTEXT_CHARS]}\n```")
     if body.selection:
         parts.append(f"Selected code:\n```\n{body.selection[:MAX_CONTEXT_CHARS]}\n```")
@@ -251,7 +372,13 @@ async def send_message(cid: uuid.UUID, body: ChatIn, request: Request, user: Use
     # (and falling back) happens inside the stream, so the response starts at once and keep-alive
     # comments flow while a slow provider warms up: proxies such as Netlify's edge (40 s to the
     # first byte) would otherwise cut the request off with a 500.
-    providers, max_tokens = registry.prepare_stream(db, user, body.provider)
+    project = None
+    if conv.project_id:
+        try:
+            project = get_project(db, user, conv.project_id)
+        except HTTPException:
+            project = None
+    providers, max_tokens = registry.prepare_stream(db, user, body.provider, project=project)
     user_id, conv_id = user.id, conv.id
 
     async def gen():
@@ -345,6 +472,7 @@ async def run_tool(body: ToolIn, user: User = Depends(require_verified), db: Ses
     if body.tool not in prompts.TOOL_PROMPTS:
         raise HTTPException(400, "Unknown tool.")
     user_content = body.input
+    p = None
     if body.project_id:
         from app.context.retrieval import build_context
 
@@ -363,7 +491,7 @@ async def run_tool(body: ToolIn, user: User = Depends(require_verified), db: Ses
         {"role": "system", "content": prompts.assistant_system(user.skill_level) + "\n\nTask: " + prompts.TOOL_PROMPTS[body.tool] + extra},
         {"role": "user", "content": user_content},
     ]
-    res = await registry.complete(db, user, messages, body.provider, temperature=0.3)
+    res = await registry.complete(db, user, messages, body.provider, temperature=0.3, project=p)
     return {"output": res.text, "provider": res.provider, "model": res.model}
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 import re
 
+from app.providers.privacy import is_excluded
 from sqlalchemy.orm import Session
 
 from app.context.indexer import get_index
@@ -110,7 +111,7 @@ def build_context(
     picked = rank_files(db, project, query, active_path, limit=10)
     blocks, used, included = [], 0, []
     for c in picked:
-        if exclude and c["path"] in exclude:
+        if (exclude and c["path"] in exclude) or is_excluded(project, c["path"]):
             continue
         try:
             text = projects.read_text(db, project, c["path"])

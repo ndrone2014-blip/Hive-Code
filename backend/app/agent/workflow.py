@@ -218,7 +218,8 @@ class AgentWorkflow:
         self._check_cancel(db, run)
         await self._wait_if_paused(db, run)
         res = await registry.complete(db, user, messages, selection=run.provider or "auto", max_tokens=max_tokens,
-                                      temperature=0.1, json_mode=True, usage_kind="tool")
+                                      temperature=0.1, json_mode=True, usage_kind="tool",
+                                      project=db.get(Project, run.project_id))
         run.model = res.model
         run.provider = res.provider if (run.provider in (None, "auto")) else run.provider
         run.steps_used += 1
