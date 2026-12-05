@@ -6,6 +6,7 @@ services:
     name: hive-code-api
     runtime: docker
     plan: free
+    region: ohio                 # same AWS region as the Neon database (US East, Ohio)
     rootDir: backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
@@ -25,7 +26,7 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: ENCRYPTION_KEY
-        sync: false              # from scripts/generate_secrets.py (must be 32 bytes, base64)
+        generateValue: true      # Render makes a random base64 256-bit (32-byte) key
       - key: GEMINI_API_KEY
         sync: false
       - key: GROQ_API_KEY
@@ -38,8 +39,10 @@ services:
         sync: false
       - key: ADMIN_EMAILS
         sync: false
+      - key: EMAIL_VERIFICATION_REQUIRED
+        value: "false"          # set to true once SMTP below works, so new accounts must confirm their email
       - key: SMTP_HOST
-        value: smtp.gmail.com
+        sync: false              # smtp.gmail.com; leave empty until you have an app password
       - key: SMTP_PORT
         value: "587"
       - key: SMTP_USER

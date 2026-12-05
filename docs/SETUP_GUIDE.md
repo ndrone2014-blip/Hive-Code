@@ -238,7 +238,9 @@ git push -u origin main
    - `DATABASE_URL`: from Neon
    - `FRONTEND_URL` and `CORS_ORIGINS`: your Netlify address. If you don't know it yet, put
      `https://hive-code.netlify.app` and fix it after step 3.4.
-   - `ENCRYPTION_KEY`: from your keys file
+   - `ENCRYPTION_KEY` and `SECRET_KEY`: Render makes these for you (leave them as generated)
+   - `SMTP_HOST`: `smtp.gmail.com` if you set up Gmail SMTP, otherwise leave empty. New accounts
+     skip the email check (`EMAIL_VERIFICATION_REQUIRED=false`) until you turn it on
    - **AI keys go here, on Render** (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`), not on
      Netlify. The website never sees them.
    - Google ID/secret, `ADMIN_EMAILS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
