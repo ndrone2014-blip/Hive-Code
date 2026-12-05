@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import clsx from "clsx";
 import { AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
@@ -79,8 +80,9 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
       root?.querySelector<HTMLElement>("[data-modal-body] button") || root?.querySelector<HTMLElement>("button");
     target?.focus();
   }, [open]);
-  if (!open) return null;
-  return (
+  if (!open || typeof document === "undefined") return null;
+  // Portal to <body>: a transformed ancestor (page enter animation) would otherwise trap `position: fixed`.
+  return createPortal(
     <div className="overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onMouseDown={onClose}>
       <div
         ref={ref}
@@ -98,7 +100,8 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
         </div>
         <div data-modal-body className="p-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
