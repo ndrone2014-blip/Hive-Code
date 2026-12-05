@@ -53,12 +53,13 @@ async def run(
     argv: list[str],
     on_output: Callable[[str, str], None] | None = None,
     timeout: int | None = None,
+    stdin: str = "",
 ) -> dict:
     if not available():
         raise HTTPException(503, UNAVAILABLE)
     s = get_settings()
     timeout = min(timeout or s.execution_timeout_seconds, 120)
-    payload = {"files": _bundle(db, project), "argv": argv, "timeout": timeout}
+    payload = {"files": _bundle(db, project), "argv": argv, "timeout": timeout, "stdin": stdin}
     started = time.monotonic()
     result: dict = {"exit_code": None, "stdout": "", "stderr": "", "timed_out": False}
     try:

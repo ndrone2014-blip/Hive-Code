@@ -150,3 +150,6 @@ def test_sandbox_isolation_integration(alice, monkeypatch):
     alice.post(f"/api/projects/{pid}/files", json={"path": "loop.py", "content": "while True:\n    pass\n"})
     r = alice.post(f"/api/projects/{pid}/execute", json={"file": "loop.py"}).json()
     assert r["timed_out"] is True
+    alice.post(f"/api/projects/{pid}/files", json={"path": "ask.py", "content": "n = input()\nprint('hi', n)\n"})
+    r = alice.post(f"/api/projects/{pid}/execute", json={"file": "ask.py", "stdin": "Nolan\n"}).json()
+    assert r["exit_code"] == 0 and "hi Nolan" in r["stdout"], r

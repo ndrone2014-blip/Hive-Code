@@ -1,0 +1,76 @@
+# Run the whole of Hive Code on one computer:   docker compose up --build
+# Then open http://localhost:3000
+# Copy .env.example to .env first and fill in at least SECRET_KEY, ENCRYPTION_KEY and RUNNER_TOKEN
+# (python scripts/generate_secrets.py prints them) plus one AI key.
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hive
+      POSTGRES_PASSWORD: hive
+      POSTGRES_DB: hive
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hive"]
+      interval: 5s
+      retries: 10
+
+  # Builds the locked-down image that user code runs in. It exits straight away.
+  sandbox-image:
+    build: ./workers/execution/sandbox
+    image: hive-sandbox:latest
+    command: ["true"]
+
+  # Starts sandbox containers. It holds NO app secrets, only RUNNER_TOKEN.
+  # It needs the Docker socket, which is powerful: keep this service off the public internet.
+  runner:
+    build: ./workers/execution
+    environment:
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?set RUNNER_TOKEN in .env}
+      SANDBOX_IMAGE: hive-sandbox:latest
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    depends_on:
+      sandbox-image: { condition: service_completed_successfully }
+
+  backend:
+    build: ./backend
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+psycopg://hive:hive@db:5432/hive
+      FRONTEND_URL: http://localhost:3000
+      CORS_ORIGINS: http://localhost:3000
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
+      STORAGE_BACKEND: local
+      STORAGE_DIR: /app/data/storage
+      EXECUTION_RUNNER_URL: http://runner:9000
+      EXECUTION_RUNNER_TOKEN: ${RUNNER_TOKEN}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-Hive Code <no-reply@example.com>}
+      EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-false}
+    volumes: [storage:/app/data]
+    ports: ["8000:8000"]   # the browser connects here for live WebSocket updates
+    depends_on:
+      db: { condition: service_healthy }
+
+  frontend:
+    build:
+      context: ./frontend
+      args: { BACKEND_URL: "http://backend:8000" }
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports: ["3000:3000"]
+    depends_on: [backend]
+
+volumes:
+  pgdata:
+  storage:

@@ -238,6 +238,8 @@ def change_password(
 def update_profile(body: ProfileIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if body.name is not None:
         user.name = body.name.strip()
+    if body.skill_level is not None:
+        user.skill_level = body.skill_level
     if body.preferences is not None:
         user.preferences = {**(user.preferences or {}), **body.preferences}
     db.commit()

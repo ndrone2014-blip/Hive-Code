@@ -1,0 +1,50 @@
+# Render Blueprint for the Hive Code backend (free plan).
+# In Render: New → Blueprint → pick this repo → set the file path to infrastructure/deployment/render.yaml.
+# Values marked sync:false are asked for when you create it. See docs/DEPLOYMENT.md.
+services:
+  - type: web
+    name: hive-code-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: STORAGE_BACKEND
+        value: database          # the free plan has no lasting disk, so files go in Postgres
+      - key: DATABASE_URL
+        sync: false              # your Neon connection string
+      - key: FRONTEND_URL
+        sync: false              # e.g. https://hive-code.vercel.app
+      - key: CORS_ORIGINS
+        sync: false              # same as FRONTEND_URL
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        sync: false              # from scripts/generate_secrets.py (must be 32 bytes, base64)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false

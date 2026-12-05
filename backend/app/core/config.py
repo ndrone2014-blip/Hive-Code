@@ -5,7 +5,7 @@ Every secret comes from the environment (or a .env file). Nothing is hardcoded.
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -94,6 +94,15 @@ class Settings(BaseSettings):
     auth_rate_limit_per_minute: int = 20
     login_failures_before_lock: int = 5
     login_lock_minutes: int = 15
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        # Hosts like Neon and Render hand out postgres:// or postgresql:// URLs; use the psycopg 3 driver.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     @property
     def is_production(self) -> bool:

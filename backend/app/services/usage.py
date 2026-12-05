@@ -105,7 +105,7 @@ def check(db: Session, user_id: uuid.UUID, kind: str) -> None:
             raise HTTPException(
                 429,
                 f"Usage limit reached ({limit_key.replace('_', ' ')}: {limits[limit_key]}). "
-                "It resets automatically, or add your own API key in Settings.",
+                "It resets automatically (daily limits at midnight UTC, monthly limits on the 1st).",
             )
 
 

@@ -53,6 +53,7 @@ class RunIn(BaseModel):
     files: list[FileIn] = Field(default_factory=list, max_length=3000)
     argv: list[str] = Field(min_length=1, max_length=40)
     timeout: int = Field(default=20, ge=1, le=MAX_TIMEOUT)
+    stdin: str = Field(default="", max_length=64 * 1024)  # text fed to the program's input()
 
 
 def _safe(path: str) -> str:
@@ -62,16 +63,20 @@ def _safe(path: str) -> str:
     return norm
 
 
-def _tar(files: list[FileIn]) -> bytes:
+STDIN_NAME = ".hive-stdin"
+
+
+def _tar(files: list[FileIn], stdin: str = "") -> bytes:
     buf = io.BytesIO()
     total = 0
+    entries = [(_safe(f.path), base64.b64decode(f.content_b64)) for f in files if _safe(f.path) != STDIN_NAME]
+    entries.append((STDIN_NAME, stdin.encode()))
     with tarfile.open(fileobj=buf, mode="w") as tar:
-        for f in files:
-            data = base64.b64decode(f.content_b64)
+        for path, data in entries:
             total += len(data)
             if total > 50 * 1024 * 1024:
                 raise HTTPException(413, "files too large")
-            info = tarfile.TarInfo(_safe(f.path))
+            info = tarfile.TarInfo(path)
             info.size = len(data)
             info.mode = 0o644
             info.uid = info.gid = 10001
@@ -99,7 +104,8 @@ def _docker_argv(name: str, argv: list[str]) -> list[str]:
         "--env", "HOME=/tmp",
         "--label", "hive-sandbox=1",
         IMAGE,
-        "sh", "-c", 'tar -x -f - -C /workspace && exec "$@"', "hive", *argv,
+        # Unpack the project, move the program's input out of the project folder, then run with it on stdin.
+        "sh", "-c", f'tar -x -f - -C /workspace && mv /workspace/{STDIN_NAME} /tmp/{STDIN_NAME} && exec "$@" < /tmp/{STDIN_NAME}', "hive", *argv,
     ]
 
 
@@ -115,7 +121,7 @@ async def health():
 async def run(body: RunIn, authorization: str = Header(default="")):
     if not TOKEN or not hmac.compare_digest(authorization, f"Bearer {TOKEN}"):
         raise HTTPException(401, "unauthorized")
-    payload = _tar(body.files)
+    payload = _tar(body.files, body.stdin)
     name = f"hive-run-{uuid.uuid4().hex[:12]}"
 
     async def stream():

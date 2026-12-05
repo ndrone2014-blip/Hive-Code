@@ -72,6 +72,7 @@ class UserOut(ORM):
 
 class ProfileIn(BaseModel):
     name: str | None = Field(default=None, max_length=120)
+    skill_level: str | None = Field(default=None, pattern="^(beginner|intermediate|advanced)$")
     preferences: dict | None = None
 
     @field_validator("preferences")

@@ -27,6 +27,7 @@ class ExecIn(BaseModel):
     command: str | None = Field(default=None, max_length=300)
     file: str | None = Field(default=None, max_length=255)
     kind: str = Field(default="run", pattern="^(run|test)$")
+    stdin: str = Field(default="", max_length=64 * 1024)
 
 
 @router.post("/projects/{project_id}/execute")
@@ -46,7 +47,7 @@ async def execute(project_id: uuid.UUID, body: ExecIn, user: User = Depends(requ
     def on_output(stream: str, data: str) -> None:
         pubsub.publish(channel, {"type": "exec_output", "run_id": run_id, "stream": stream, "data": data})
 
-    result = await client.run(db, p, argv, on_output=on_output)
+    result = await client.run(db, p, argv, on_output=on_output, stdin=body.stdin)
     usage.record(db, user.id, "exec_seconds", amount=result["duration_ms"] / 1000)
     pubsub.publish(channel, {"type": "exec_end", "run_id": run_id, **{k: result[k] for k in ("exit_code", "timed_out", "duration_ms")}})
     if body.kind == "test":

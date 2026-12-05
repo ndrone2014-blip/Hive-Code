@@ -18,3 +18,7 @@ next-env.d.ts
 .env.*.local
 # OS
 .DS_Store
+
+# copied from node_modules at install time
+frontend/public/monaco/
+frontend/public/pyodide/
