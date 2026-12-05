@@ -160,7 +160,7 @@ def resolve(db: Session, user: User | None, selection: str = "auto", project: Pr
     if selection and selection != "auto":
         chosen = [p for p in providers if p.name == selection]
         if not chosen:
-            raise HTTPException(400, f"{selection} is not configured. Pick Automatic or add a key in Settings.")
+            raise HTTPException(400, f"{selection} is not configured. Pick Automatic or add a key on the AI Providers page.")
         return chosen
     return providers
 

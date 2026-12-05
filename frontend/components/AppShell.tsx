@@ -11,6 +11,9 @@ import {
   Blocks,
   Code2,
   Cpu,
+  Gem,
+  Network,
+  Plug,
   FolderKanban,
   Rocket,
   Search,
@@ -50,11 +53,19 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     ],
   },
   {
-    title: "Platform",
+    title: "Connect",
     items: [
       { href: "/ai-providers", label: "AI Providers", icon: Cpu },
+      { href: "/api-hub", label: "API Hub", icon: Network },
+      { href: "/integrations", label: "Integrations", icon: Plug },
+    ],
+  },
+  {
+    title: "Platform",
+    items: [
       { href: "/extensions", label: "Extensions", icon: Blocks },
       { href: "/usage", label: "Usage", icon: BarChart3 },
+      { href: "/plans", label: "Plans", icon: Gem },
       { href: "/docs", label: "Docs", icon: BookOpen },
       { href: "/settings", label: "Settings", icon: Settings },
     ],

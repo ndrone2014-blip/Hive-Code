@@ -11,6 +11,8 @@ export type User = {
   has_password: boolean;
   google_linked: boolean;
   drive_connected: boolean;
+  username: string | null;
+  totp_enabled: boolean;
   created_at: string;
 };
 

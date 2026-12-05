@@ -18,20 +18,70 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(params.get("error"));
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<"password" | "2fa">(params.get("step") === "2fa" ? "2fa" : "password");
+  const [code, setCode] = useState("");
+
+  function done(user: User) {
+    setUser(user);
+    router.push(user.onboarding ? (next.startsWith("/") ? next : "/dashboard") : "/welcome");
+  }
+
+  async function submitCode(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const { user } = await post<{ user: User }>("/auth/2fa/verify", { code });
+      done(user);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const { user } = await post<{ user: User }>("/auth/login", { email, password });
-      setUser(user);
-      router.push(user.onboarding ? (next.startsWith("/") ? next : "/dashboard") : "/welcome");
+      const r = await post<{ user?: User; totp_required?: boolean }>("/auth/login", { email, password });
+      if (r.totp_required) {
+        setStep("2fa");
+        return;
+      }
+      done(r.user!);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setBusy(false);
     }
+  }
+
+  if (step === "2fa") {
+    return (
+      <div className="rounded-xl border border-line bg-card p-7 shadow-panel sm:p-8">
+        <h1 className="text-[22px] font-semibold tracking-tight">Two-factor sign-in</h1>
+        <p className="mt-1.5 mb-7 text-[13.5px] text-mute">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+        <form onSubmit={submitCode} className="space-y-4">
+          <input
+            className="input text-center font-mono text-lg tracking-[0.3em]"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            maxLength={20}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            aria-label="Authentication code"
+          />
+          <ErrorBox message={error} />
+          <button className="btn-primary btn-lg w-full" disabled={busy || code.length < 6}>{busy && <Spinner />} Verify</button>
+        </form>
+        <button className="mt-4 w-full text-center text-xs text-mute hover:text-ink" onClick={() => { setStep("password"); setError(null); setCode(""); }}>
+          Back to sign in
+        </button>
+      </div>
+    );
   }
 
   return (

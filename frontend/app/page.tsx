@@ -89,7 +89,7 @@ const capabilities = [
 ];
 
 const faqs = [
-  { q: "Is Hive Code free?", a: "Yes. Hive Code itself is free. AI features use providers like Google Gemini, Groq and OpenRouter, which offer free tiers with their own rate limits. You can add your own key in Settings, and daily limits keep usage fair." },
+  { q: "Is Hive Code free?", a: "Yes. Hive Code itself is free. AI features use providers like Google Gemini, Groq and OpenRouter, which offer free tiers with their own rate limits. You can add your own key on the AI Providers page, and daily limits keep usage fair." },
   { q: "Can I host Discord bots for free?", a: "Bots run on a Hive Code runner host. If the deployment you use has one, you can run bots within its limits (by default two running bots or previews per person). Hive Code never promises unlimited free hosting." },
   { q: "Which languages are supported?", a: "The editor highlights and completes dozens of languages. The AI helps with Python, JavaScript, TypeScript, HTML, CSS, Java, C++, C#, Lua, SQL, PHP, Go, Rust, Ruby and Swift. Python, JavaScript and TypeScript run in your browser; a runner host also runs Lua, Ruby, C and C++." },
   { q: "Can the AI change my files without asking?", a: "No. The agent can read your project on its own, but every create, edit, delete or command needs your approval first, and everything it changes can be reverted." },

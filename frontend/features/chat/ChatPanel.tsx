@@ -164,7 +164,7 @@ export function ChatPanel({
         {noProviders && (
           <div className="mb-4 rounded-lg border border-accent/30 bg-accent/[0.06] p-3 text-[13px] text-accent2">
             No AI provider is set up yet. Add a free Gemini, Groq or OpenRouter key in{" "}
-            <Link href="/settings#providers" className="underline">Settings → AI Providers</Link>.
+            <Link href="/ai-providers" className="underline">AI Providers</Link>.
           </div>
         )}
         {messages.length === 0 && (

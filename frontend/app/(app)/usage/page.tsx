@@ -68,7 +68,7 @@ export default function UsagePage() {
           <Meter label="Storage used (MB)" value={u.storage_bytes / 1024 / 1024} max={u.limits.storage_mb} />
           <p className="text-xs text-mute">
             Max project size {u.limits.max_project_mb} MB · max file {u.limits.max_file_kb} KB · max {u.limits.max_projects} projects · answers up to{" "}
-            {u.limits.max_response_tokens.toLocaleString()} tokens. Adding your own API key in Settings uses your provider&apos;s limits for AI calls (Hive&apos;s fair-use counters still apply).
+            {u.limits.max_response_tokens.toLocaleString()} tokens. Adding your own API key on the AI Providers page uses your provider&apos;s limits for AI calls (Hive&apos;s fair-use counters still apply).
           </p>
         </section>
       </div>

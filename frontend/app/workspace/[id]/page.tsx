@@ -65,6 +65,7 @@ import { DataPanel } from "@/features/workspace/panels/DataPanel";
 import { DebugPanel } from "@/features/workspace/panels/DebugPanel";
 import { DeployPanel } from "@/features/workspace/panels/DeployPanel";
 import { EnvPanel } from "@/features/workspace/panels/EnvPanel";
+import { AIPanel } from "@/features/workspace/panels/AIPanel";
 import { GitPanel } from "@/features/workspace/panels/GitPanel";
 import { InsightsPanel } from "@/features/workspace/panels/InsightsPanel";
 
@@ -72,7 +73,7 @@ loader.config({ paths: { vs: "/monaco/vs" } });
 
 type MonacoNS = typeof Monaco;
 type RightTab = "assistant" | "agent" | "history";
-type LeftView = "files" | "search" | "git" | "debug" | "bot" | "deploy" | "data" | "insights" | "env";
+type LeftView = "files" | "search" | "git" | "debug" | "bot" | "deploy" | "data" | "insights" | "env" | "ai";
 type ExecResult = {
   run_id: string; exit_code: number; stdout: string; stderr: string; timed_out: boolean; duration_ms: number;
   errors?: ParsedError[]; tests?: ParsedTests | null;
@@ -108,6 +109,7 @@ const VIEWS: { key: LeftView; label: string; icon: React.ElementType; keys?: str
   { key: "data", label: "Database & API explorer", icon: Database },
   { key: "insights", label: "Architect, health & review", icon: Brain },
   { key: "env", label: "Environment variables", icon: KeyRound },
+  { key: "ai", label: "AI memory & privacy", icon: Sparkles },
 ];
 
 export default function WorkspacePage() {
@@ -1205,6 +1207,7 @@ export default function WorkspacePage() {
       { id: "bot", group: "Deploy", label: "Discord bot: start, stop and console", run: () => openView("bot") },
       { id: "data", group: "Tools", label: "Database & API explorer", run: () => openView("data") },
       { id: "env", group: "Tools", label: "Environment variables & secrets", run: () => openView("env") },
+      { id: "ai-memory", group: "Tools", label: "AI memory & privacy", run: () => openView("ai") },
       { id: "projects", group: "Go", label: "Back to projects", run: () => router.push("/projects") },
     ];
     return c;
@@ -1453,6 +1456,7 @@ export default function WorkspacePage() {
               {leftView === "data" && <DataPanel projectId={id} onOpen={(p, l) => openFile(p, l)} />}
               {leftView === "insights" && <InsightsPanel projectId={id} role={role} activePath={active} onOpen={(p, l) => openFile(p, l)} onFilesChanged={syncFromServer} />}
               {leftView === "env" && <EnvPanel projectId={id} role={role} />}
+              {leftView === "ai" && <AIPanel projectId={id} role={role} />}
             </aside>
             <div className="hive-resizer-v max-md:hidden" onMouseDown={drag("left")} role="separator" aria-orientation="vertical" aria-label="Resize side bar" />
           </>
