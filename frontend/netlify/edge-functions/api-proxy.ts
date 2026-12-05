@@ -14,6 +14,7 @@ type NetlifyContext = { ip?: string };
 declare const Netlify: { env: { get(name: string): string | undefined } } | undefined;
 
 // Hop-by-hop headers must not be forwarded by a proxy.
+const HEADER_TIMEOUT_MS = 35_000;
 const HOP_BY_HOP = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "host"];
 
 function backendUrl(): string | undefined {
@@ -39,21 +40,33 @@ export default async function apiProxy(request: Request, context: NetlifyContext
   headers.set("x-forwarded-proto", incoming.protocol.replace(":", ""));
 
   const hasBody = !["GET", "HEAD"].includes(request.method);
+  // Netlify ends an edge function that hasn't started its response within 40 s with a bare 500.
+  // Give up a little earlier with a message people can act on. The timer only covers the wait
+  // for the backend's headers; a streamed answer can run as long as it needs afterwards.
+  const controller = new AbortController();
+  const headerTimer = setTimeout(() => controller.abort(), HEADER_TIMEOUT_MS);
   let upstream: Response;
   try {
     upstream = await fetch(target, {
       method: request.method,
       headers,
       body: hasBody ? request.body : undefined,
-      redirect: "manual", // pass redirects (Google / GitHub sign-in) straight to the browser
-      // Required by fetch when streaming a request body.
+      redirect: "manual",
+      signal: controller.signal,
       ...(hasBody ? { duplex: "half" } : {}),
     } as RequestInit);
   } catch {
+    const timedOut = controller.signal.aborted;
     return Response.json(
-      { detail: "The backend didn't answer. If it's on Render's free plan it may be waking up; try again in a minute." },
-      { status: 502 },
+      {
+        detail: timedOut
+          ? "The backend took too long to answer. If it's on Render's free plan it may be waking up; try again in a minute."
+          : "The backend didn't answer. If it's on Render's free plan it may be waking up; try again in a minute.",
+      },
+      { status: timedOut ? 504 : 502 },
     );
+  } finally {
+    clearTimeout(headerTimer);
   }
 
   const out = new Headers(upstream.headers);

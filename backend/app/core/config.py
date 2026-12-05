@@ -89,8 +89,9 @@ class Settings(BaseSettings):
 
     groq_api_key: str = ""
     groq_base_url: str = "https://api.groq.com/openai/v1"
-    groq_model: str = "llama-3.3-70b-versatile"
-    groq_fast_model: str = "llama-3.1-8b-instant"
+    # Groq retired the Llama 3.x models on 2026-08-16; these are its recommended replacements.
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_fast_model: str = "openai/gpt-oss-20b"
 
     ollama_base_url: str = ""  # e.g. http://localhost:11434/v1 ; empty = disabled
     ollama_model: str = "qwen2.5-coder:7b"
@@ -98,6 +99,9 @@ class Settings(BaseSettings):
 
     provider_order: str = "gemini,groq,openrouter,ollama"
     ai_timeout_seconds: float = 60.0
+    # A streamed answer must start within this many seconds, or the next provider is tried.
+    # Keeps the whole fallback chain well inside proxy limits (Netlify edge: 40 s to first byte).
+    ai_first_token_seconds: float = 20.0
     ai_max_retries: int = 1
 
     # --- Execution ---------------------------------------------------------

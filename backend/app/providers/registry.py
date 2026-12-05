@@ -7,6 +7,7 @@ models in the admin panel (ProviderConfig rows).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -157,6 +158,25 @@ async def complete(
     raise HTTPException(502, " / ".join(e.public() for e in errors) or "All AI providers failed.")
 
 
+def prepare_stream(db: Session, user: User, selection: str = "auto", max_tokens: int | None = None) -> tuple[list[Provider], int]:
+    """Checks that can fail with a normal JSON error before a stream starts (no provider set up, usage limit)."""
+    providers = resolve(db, user, selection)
+    usage.check(db, user.id, "ai_request")
+    limit = usage.get_limits(db)["max_response_tokens"]
+    return providers, min(max_tokens or limit, limit)
+
+
+async def first_event(p: Provider, messages: list[dict], model: str, max_tokens: int):
+    """Start one provider's stream and wait (at most ai_first_token_seconds) for its first event."""
+    gen = p.stream(messages, model=model, max_tokens=max_tokens)
+    try:
+        first = await asyncio.wait_for(gen.__anext__(), timeout=get_settings().ai_first_token_seconds)
+    except asyncio.TimeoutError as e:
+        await gen.aclose()
+        raise ProviderError(p.name, "took too long to start answering", retryable=True) from e
+    return first, gen
+
+
 async def stream(
     db: Session,
     user: User,
@@ -166,15 +186,11 @@ async def stream(
     max_tokens: int | None = None,
 ) -> tuple[Provider, AsyncIterator[StreamEvent]]:
     """Start a stream, falling back to the next provider if one fails before the first token."""
-    providers = resolve(db, user, selection)
-    usage.check(db, user.id, "ai_request")
-    limit = usage.get_limits(db)["max_response_tokens"]
-    max_tokens = min(max_tokens or limit, limit)
+    providers, max_tokens = prepare_stream(db, user, selection, max_tokens)
     errors: list[ProviderError] = []
     for p in providers:
-        gen = p.stream(messages, model=model if (model and selection != "auto") else p.model, max_tokens=max_tokens)
         try:
-            first = await gen.__anext__()
+            first, gen = await first_event(p, messages, model if (model and selection != "auto") else p.model, max_tokens)
         except ProviderError as e:
             log.warning("provider %s stream failed: %s", p.name, e)
             errors.append(e)

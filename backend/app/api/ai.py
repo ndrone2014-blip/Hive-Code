@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -246,20 +247,60 @@ async def send_message(cid: uuid.UUID, body: ChatIn, request: Request, user: Use
         ctx_text = (ctx_text + "\n\n" if ctx_text else "") + earlier
     messages = [{"role": "system", "content": prompts.assistant_system(user.skill_level, ctx_text)}] + history
 
-    # Resolve provider up front so configuration errors return a normal JSON error.
-    provider, events = await registry.stream(db, user, messages, body.provider, body.model)
+    # Configuration and usage-limit errors still return a normal JSON error. Choosing a provider
+    # (and falling back) happens inside the stream, so the response starts at once and keep-alive
+    # comments flow while a slow provider warms up: proxies such as Netlify's edge (40 s to the
+    # first byte) would otherwise cut the request off with a 500.
+    providers, max_tokens = registry.prepare_stream(db, user, body.provider)
     user_id, conv_id = user.id, conv.id
 
     async def gen():
         text, tin, tout, err = "", 0, 0, None
-        yield _sse("meta", {"provider": provider.name, "provider_label": provider.label, "model": body.model if body.provider != "auto" and body.model else provider.model, "source": provider.source, "context_files": ctx_files})
+        provider = None
+        events = None
+        errors: list[ProviderError] = []
+        yield ": connected\n\n"
         try:
-            async for ev in events:
-                if ev.kind == "delta":
-                    text += ev.text
-                    yield _sse("delta", {"text": ev.text})
-                elif ev.kind == "done":
-                    tin, tout = ev.tokens_in, ev.tokens_out
+            for p in providers:
+                model = body.model if (body.model and body.provider != "auto") else p.model
+                task = asyncio.ensure_future(registry.first_event(p, messages, model, max_tokens))
+                try:
+                    while not task.done():
+                        await asyncio.wait({task}, timeout=8)
+                        if not task.done():
+                            yield ": waiting for the AI provider\n\n"
+                    first, rest = task.result()
+                except ProviderError as e:
+                    log.warning("provider %s stream failed: %s", p.name, e)
+                    errors.append(e)
+                    continue
+                except StopAsyncIteration:
+                    continue
+                finally:
+                    if not task.done():
+                        task.cancel()
+                provider = p
+
+                async def chained(first=first, rest=rest):
+                    yield first
+                    async for ev in rest:
+                        yield ev
+
+                events = chained()
+                yield _sse("meta", {"provider": p.name, "provider_label": p.label, "model": model, "source": p.source, "context_files": ctx_files})
+                break
+            if events is None:
+                err = " / ".join(e.public() for e in errors) or "All AI providers failed."
+                if body.provider != "auto":
+                    err += " Try another provider, or pick Auto so Hive can switch for you."
+                yield _sse("error", {"message": err})
+            else:
+                async for ev in events:
+                    if ev.kind == "delta":
+                        text += ev.text
+                        yield _sse("delta", {"text": ev.text})
+                    elif ev.kind == "done":
+                        tin, tout = ev.tokens_in, ev.tokens_out
         except ProviderError as e:
             err = e.public()
             yield _sse("error", {"message": err})
@@ -271,13 +312,16 @@ async def send_message(cid: uuid.UUID, body: ChatIn, request: Request, user: Use
         # which skips the handlers above; `finally` still saves the partial answer.
         finally:
             with SessionLocal() as s:
-                s.add(Message(conversation_id=conv_id, role="assistant", content=text or "", provider=provider.name,
-                              model=provider.model, error=err if not text else None, tokens_in=tin, tokens_out=tout))
+                pname = provider.name if provider else None
+                pmodel = provider.model if provider else None
+                s.add(Message(conversation_id=conv_id, role="assistant", content=text or "", provider=pname,
+                              model=pmodel, error=err if not text else None, tokens_in=tin, tokens_out=tout))
                 c = s.get(Conversation, conv_id)
                 if c:
                     c.updated_at = utcnow()
                 s.commit()
-                usage.record(s, user_id, "ai_request", provider=provider.name, model=provider.model, tokens_in=tin, tokens_out=tout)
+                if provider:
+                    usage.record(s, user_id, "ai_request", provider=pname, model=pmodel, tokens_in=tin, tokens_out=tout)
         yield _sse("done", {"tokens_in": tin, "tokens_out": tout})
 
     return StreamingResponse(gen(), media_type="text/event-stream",
