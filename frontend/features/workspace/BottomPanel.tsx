@@ -79,12 +79,12 @@ export function BottomPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg2">
-      <div className="flex items-center justify-between border-b border-line px-2" role="tablist" aria-label="Bottom panel">
-        <div className="flex">
+      <div className="flex h-9 shrink-0 items-stretch justify-between border-b border-line px-1.5" role="tablist" aria-label="Bottom panel">
+        <div className="flex overflow-x-auto">
           {tabs.map(([id, label, Icon, badge]) => (
             <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-              className={clsx("-mb-px flex items-center gap-1.5 border-b-2 px-3 py-1.5 text-xs", tab === id ? "border-accent text-ink" : "border-transparent text-mute hover:text-ink")}>
-              <Icon className="h-3.5 w-3.5" /> {label} {badge}
+              className={clsx("-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 text-[12px] font-medium transition-colors duration-150", tab === id ? "border-accent text-ink" : "border-transparent text-mute hover:text-ink")}>
+              <Icon className={clsx("h-3.5 w-3.5", tab === id && "text-accent")} /> {label} {badge}
             </button>
           ))}
         </div>
@@ -98,9 +98,9 @@ export function BottomPanel({
 
       {tab === "terminal" && (
         <div className="flex min-h-0 flex-1">
-          <div className="hidden w-32 shrink-0 flex-col border-r border-line py-1 sm:flex" role="tablist" aria-label="Terminal sessions">
+          <div className="hidden w-36 shrink-0 flex-col gap-px border-r border-line bg-bg2 p-1 sm:flex" role="tablist" aria-label="Terminal sessions">
             {sessions.map((t) => (
-              <div key={t.id} className={clsx("group flex items-center gap-1 px-2 py-0.5 text-[11px]", t.id === activeSession ? "bg-card2 text-ink" : "text-mute hover:text-ink")}>
+              <div key={t.id} className={clsx("group flex items-center gap-1 rounded-[4px] px-2 py-1 text-[11.5px] transition-colors", t.id === activeSession ? "bg-card2 text-ink" : "text-mute hover:bg-card hover:text-ink")}>
                 <button role="tab" aria-selected={t.id === activeSession} className="flex min-w-0 flex-1 items-center gap-1 truncate text-left" onClick={() => onSession(t.id)}><Terminal className="h-3 w-3 shrink-0" />{t.name}</button>
                 {sessions.length > 1 && <button className="opacity-0 group-hover:opacity-100" aria-label={`Close ${t.name}`} onClick={() => onCloseSession(t.id)}><X className="h-3 w-3" /></button>}
               </div>
@@ -114,7 +114,7 @@ export function BottomPanel({
                 <span className="shrink-0 text-[10.5px] text-mute">{shown.length}/{lines.length}</span>
               </div>
             )}
-            <div ref={outRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[12.5px] leading-5" aria-live="polite">
+            <div ref={outRef} className="min-h-0 flex-1 overflow-y-auto bg-editor px-4 py-2.5 font-mono text-[12.5px] leading-[1.6]" aria-live="polite">
               {lines.length === 0 && (
                 <div className="text-mute">
                   Hive terminal. Press ▶ Run to run the open file, or type <span className="text-ink">help</span>.
@@ -127,7 +127,7 @@ export function BottomPanel({
                 </div>
               ))}
             </div>
-            <form className="flex items-center gap-2 border-t border-line px-3 py-1.5" onSubmit={(e) => {
+            <form className="flex items-center gap-2 border-t border-line bg-editor px-4 py-1.5" onSubmit={(e) => {
               e.preventDefault();
               if (!cmd.trim()) return;
               onCommand(cmd.trim());
@@ -145,7 +145,7 @@ export function BottomPanel({
                 }} />
             </form>
           </div>
-          <div className="hidden w-56 shrink-0 flex-col border-l border-line p-2 lg:flex">
+          <div className="hidden w-56 shrink-0 flex-col border-l border-line p-2.5 lg:flex">
             <label className="mb-1 text-[11px] text-mute" htmlFor="stdin">Program input (one answer per line, used by input())</label>
             <textarea id="stdin" className="input min-h-0 flex-1 resize-none font-mono text-xs" value={stdin} onChange={(e) => setStdin(e.target.value)} placeholder={"Alice\n42"} />
           </div>

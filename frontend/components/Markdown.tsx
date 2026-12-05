@@ -15,7 +15,7 @@ function CodeBlock({ lang, code, onInsert }: { lang: string; code: string; onIns
     html = code.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
   }
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-line bg-[#0e1118]">
+    <div className="my-3 overflow-hidden rounded-lg border border-line bg-editor">
       <div className="flex items-center justify-between border-b border-line px-3 py-1.5 text-[11px] text-mute">
         <span>{lang || "code"}</span>
         <div className="flex gap-1">

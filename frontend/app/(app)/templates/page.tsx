@@ -25,7 +25,7 @@ export default function TemplatesPage() {
       <PageHeader title="Templates" subtitle="Start a new project with working code you can run straight away." />
       <div className="mb-5 flex flex-wrap gap-1.5" role="group" aria-label="Categories">
         {cats.map((c) => (
-          <button key={c} className={clsx("chip", cat === c && "!border-accent !text-ink")} aria-pressed={cat === c} onClick={() => setCat(c)}>
+          <button key={c} className={clsx("chip", cat === c && "!border-accent/50 !bg-accent/10 !text-accent2")} aria-pressed={cat === c} onClick={() => setCat(c)}>
             {c} {c !== "All" && <span className="text-mute">{templates.filter((t) => (t.category || "Other") === c).length}</span>}
           </button>
         ))}

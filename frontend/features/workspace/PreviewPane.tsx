@@ -178,7 +178,7 @@ export function PreviewPane({ projectId, role, previewDoc, previewKey, onRefresh
       )}
 
       <div className="flex min-h-0 flex-1">
-        <div ref={areaRef} className={clsx("relative min-w-0 flex-1 overflow-hidden", w ? "bg-[#0a0c10]" : "")}>
+        <div ref={areaRef} className={clsx("relative min-w-0 flex-1 overflow-hidden", w ? "bg-bg" : "")}>
           {frame ? (
             w ? (
               <div className="absolute left-1/2 top-2 origin-top overflow-hidden rounded-lg border border-line shadow-2xl" style={{ width: w, height: h, transform: `translateX(-50%) scale(${scale})` }}>

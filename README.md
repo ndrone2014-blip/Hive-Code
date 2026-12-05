@@ -1,4 +1,4 @@
-<p align="center"><img src="frontend/public/logo.svg" width="72" alt="Hive Code logo"></p>
+<p align="center"><img src="frontend/public/brand/dronehive-studios-black.png" width="200" alt="Drone Hive Studios"></p>
 
 <h1 align="center">Hive Code</h1>
 <p align="center"><b>Code that tells you it's broken before you run it.</b><br>
@@ -87,6 +87,7 @@ docs/                setup, architecture, API, security, deployment, status
 | [DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md) | What's done, verified, and next |
 | [IDE_FEATURE_STATUS.md](docs/IDE_FEATURE_STATUS.md) | Every IDE feature with its status and how it was checked |
 | [IDE_UPGRADE_PLAN.md](docs/IDE_UPGRADE_PLAN.md) / [IDE_ARCHITECTURE.md](docs/IDE_ARCHITECTURE.md) | The v2 plan and how the workspace is built |
+| [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | Brand, colours, type, components and motion |
 | [DISCORD_BOT_DEVELOPMENT.md](docs/DISCORD_BOT_DEVELOPMENT.md) | Making and running Discord bots |
 | [BOT_RUNTIME_ARCHITECTURE.md](docs/BOT_RUNTIME_ARCHITECTURE.md) / [BOT_HOSTING_STATUS.md](docs/BOT_HOSTING_STATUS.md) | How bots run, and where you can host them |
 

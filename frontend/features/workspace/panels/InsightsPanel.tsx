@@ -28,7 +28,7 @@ type Finding = {
 };
 type Review = { id: string; summary: string; findings: Finding[]; scope: string[]; provider: string; model: string; created_at: string };
 
-const SEV: Record<string, string> = { critical: "bg-bad text-white", high: "bg-bad/25 text-bad", medium: "bg-warn/20 text-warn", low: "bg-accent2/20 text-accent2", info: "bg-card2 text-mute" };
+const SEV: Record<string, string> = { critical: "bg-bad text-onaccent", high: "bg-bad/25 text-bad", medium: "bg-warn/20 text-warn", low: "bg-accent2/20 text-accent2", info: "bg-card2 text-mute" };
 
 export function InsightsPanel({ projectId, role, activePath, onOpen, onFilesChanged }: {
   projectId: string; role: ProjectRole; activePath: string | null; onOpen: (path: string, line?: number) => void; onFilesChanged: () => void;

@@ -71,7 +71,7 @@ function SearchInner() {
       </div>
       <div className="mb-6 flex flex-wrap items-center gap-1.5 text-xs">
         {TYPES.map(([k, l]) => (
-          <button key={k} className={clsx("chip", types.has(k) && "!border-accent !text-ink")} aria-pressed={types.has(k)}
+          <button key={k} className={clsx("chip", types.has(k) && "!border-accent/50 !bg-accent/10 !text-accent2")} aria-pressed={types.has(k)}
             onClick={() => setTypes((t) => { const x = new Set(t); if (x.has(k)) x.delete(k); else x.add(k); return x.size ? x : t; })}>{l}</button>
         ))}
         <label className="ml-2 flex items-center gap-1.5 text-mute"><input type="checkbox" checked={regex} onChange={(e) => setRegex(e.target.checked)} /> Regex for code</label>

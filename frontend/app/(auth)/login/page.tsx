@@ -35,9 +35,9 @@ function LoginForm() {
   }
 
   return (
-    <div className="card p-7">
-      <h1 className="text-xl font-semibold">Welcome back</h1>
-      <p className="mt-1 mb-6 text-sm text-mute">Sign in to continue building.</p>
+    <div className="rounded-xl border border-line bg-card p-7 shadow-panel sm:p-8">
+      <h1 className="text-[22px] font-semibold tracking-tight">Welcome back</h1>
+      <p className="mt-1.5 mb-7 text-[13.5px] text-mute">Sign in to continue building.</p>
       <GoogleButton next={next} />
       <form onSubmit={submit} className="space-y-4">
         <div>
@@ -52,7 +52,7 @@ function LoginForm() {
           <input id="password" type="password" autoComplete="current-password" required className="input" value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
         <ErrorBox message={error} />
-        <button className="btn-primary w-full py-2.5" disabled={busy}>{busy && <Spinner />} Sign in</button>
+        <button className="btn-primary btn-lg w-full" disabled={busy}>{busy && <Spinner />} Sign in</button>
       </form>
       <p className="mt-6 text-center text-sm text-mute">
         New to Hive Code? <Link href="/register" className="text-accent2 hover:underline">Create an account</Link>

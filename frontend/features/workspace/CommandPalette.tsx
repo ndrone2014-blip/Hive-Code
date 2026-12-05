@@ -38,7 +38,13 @@ export function CommandPalette({ open, initial, onClose, commands, files, onOpen
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
-  useEffect(() => { if (open) { setQ(initial); setSel(0); setTimeout(() => inputRef.current?.focus(), 0); } }, [open, initial]);
+  // Reset the query while rendering the opening frame, so the input mounts with it and no keystroke is lost.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) { setQ(initial); setSel(0); }
+  }
+  useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
 
   const mode: "commands" | "symbols" | "line" | "files" = q.startsWith(">") ? "commands" : q.startsWith("@") || q.startsWith("#") ? "symbols" : q.startsWith(":") ? "line" : "files";
   const term = mode === "files" ? q.trim() : q.slice(1).trim();
@@ -70,9 +76,9 @@ export function CommandPalette({ open, initial, onClose, commands, files, onOpen
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/40 pt-[12vh]" onMouseDown={onClose}>
-      <div className="w-[min(640px,92vw)] overflow-hidden rounded-xl border border-line bg-card shadow-2xl" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Command palette">
-        <input ref={inputRef} className="w-full border-b border-line bg-transparent px-4 py-3 text-sm outline-none placeholder:text-mute" value={q} onChange={(e) => setQ(e.target.value)}
+    <div className="overlay-in fixed inset-0 z-[70] flex items-start justify-center bg-black/55 pt-[12vh]" onMouseDown={onClose}>
+      <div className="animate-pop w-[min(660px,92vw)] overflow-hidden rounded-xl border border-line2 bg-card shadow-float" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Command palette">
+        <input ref={inputRef} autoFocus className="h-12 w-full border-b border-line bg-transparent px-4 text-[14px] outline-none placeholder:text-faint" value={q} onChange={(e) => setQ(e.target.value)}
           placeholder="Search files · > commands · @ symbols · : line" aria-label="Command palette input"
           onKeyDown={(e) => {
             if (e.key === "Escape") onClose();
@@ -80,20 +86,20 @@ export function CommandPalette({ open, initial, onClose, commands, files, onOpen
             else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
             else if (e.key === "Enter") { e.preventDefault(); const it = items[sel]; if (it) { onClose(); it.run(); } }
           }} />
-        <ul ref={listRef} className="max-h-[50vh] overflow-y-auto py-1" role="listbox">
+        <ul ref={listRef} className="max-h-[50vh] overflow-y-auto p-1.5" role="listbox">
           {items.map((it, i) => (
             <li key={it.key} role="option" aria-selected={i === sel}>
-              <button className={clsx("flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm", i === sel ? "bg-accent/20" : "hover:bg-card2")} onMouseEnter={() => setSel(i)} onClick={() => { onClose(); it.run(); }}>
-                <it.icon className="h-4 w-4 shrink-0 text-mute" />
+              <button className={clsx("relative flex h-9 w-full items-center gap-2.5 rounded-md px-3 text-left text-[13px] transition-colors duration-75", i === sel ? "bg-card2 text-ink before:absolute before:inset-y-2 before:left-0 before:w-[2px] before:rounded-full before:bg-accent" : "text-ink/90 hover:bg-card2")} onMouseEnter={() => setSel(i)} onClick={() => { onClose(); it.run(); }}>
+                <it.icon className={clsx("h-4 w-4 shrink-0", i === sel ? "text-accent" : "text-faint")} strokeWidth={1.75} />
                 <span className="truncate">{it.label}</span>
                 <span className="truncate text-xs text-mute">{it.detail}</span>
-                {it.right && <kbd className="ml-auto shrink-0 rounded border border-line px-1.5 font-mono text-[10px] text-mute">{it.right}</kbd>}
+                {it.right && <kbd className="kbd ml-auto shrink-0 px-1.5">{it.right}</kbd>}
               </button>
             </li>
           ))}
           {items.length === 0 && <li className="px-4 py-3 text-sm text-mute">{mode === "symbols" && !term ? "Type a function or class name." : "No matches."}</li>}
         </ul>
-        <div className="border-t border-line px-4 py-1.5 text-[11px] text-mute">↑↓ to move · Enter to run · Esc to close · type <b>&gt;</b> for commands, <b>@</b> for symbols, <b>:</b> for a line</div>
+        <div className="border-t border-line bg-bg2 px-4 py-2 text-[11px] text-faint">↑↓ to move · Enter to run · Esc to close · type <b>&gt;</b> for commands, <b>@</b> for symbols, <b>:</b> for a line</div>
       </div>
     </div>
   );

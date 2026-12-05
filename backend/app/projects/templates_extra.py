@@ -58,7 +58,7 @@ export default function Home() {
   );
 }
 """,
-        "app/globals.css": """body { margin: 0; font-family: system-ui, sans-serif; background: #0b0d12; color: #f4f6fc; }
+        "app/globals.css": """body { margin: 0; font-family: system-ui, sans-serif; background: #0b0b0a; color: #f2f0e9; }
 .hero { min-height: 100vh; display: grid; place-content: center; gap: 12px; text-align: center; }
 button { padding: 10px 18px; border: 0; border-radius: 8px; background: #f5b301; color: #111; font-weight: 600; cursor: pointer; }
 """,
@@ -154,7 +154,7 @@ export default function App() {
   );
 }
 """,
-        "src/index.css": """body { font-family: system-ui, sans-serif; background: #0b0d12; color: #f4f6fc; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+        "src/index.css": """body { font-family: system-ui, sans-serif; background: #0b0b0a; color: #f2f0e9; display: grid; place-items: center; min-height: 100vh; margin: 0; }
 input, button { padding: 8px 12px; border-radius: 6px; border: 1px solid #333; }
 button { background: #f5b301; border: 0; font-weight: 600; margin-left: 6px; }
 """,

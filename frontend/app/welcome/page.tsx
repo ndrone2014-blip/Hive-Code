@@ -168,7 +168,7 @@ export default function WelcomePage() {
 
   return (
     <div className="hex-bg min-h-screen">
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(121,103,248,0.16),transparent_55%)]" />
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(211,142,11,0.08),transparent_55%)]" />
       <header className="relative mx-auto flex max-w-3xl items-center justify-between px-5 py-5">
         <Logo />
         {step < total && (
@@ -180,14 +180,14 @@ export default function WelcomePage() {
       <main id="main" className="relative mx-auto max-w-2xl px-5 pb-20 pt-4">
         {step > 0 && step < total && (
           <div className="mb-6 h-1.5 overflow-hidden rounded-full bg-card" aria-label={`Step ${step} of ${total - 1}`}>
-            <div className="h-full rounded-full bg-gradient-to-r from-accent to-accent2 transition-all" style={{ width: `${(step / (total - 1)) * 100}%` }} />
+            <div className="h-full rounded-full bg-accent transition-all duration-500 ease-out" style={{ width: `${(step / (total - 1)) * 100}%` }} />
           </div>
         )}
 
         {step === 0 && (
           <div className="card fade-up p-8 text-center">
             <Sparkles className="mx-auto h-10 w-10 text-accent" />
-            <h1 className="mt-4 text-2xl font-semibold">Welcome to Hive Code{user.name ? `, ${user.name.split(" ")[0]}` : ""}! 🐝</h1>
+            <h1 className="mt-4 text-2xl font-semibold">Welcome to Hive Code{user.name ? `, ${user.name.split(" ")[0]}` : ""}</h1>
             <p className="mx-auto mt-3 max-w-md text-mute">
               How well do you know code? Answer {QUESTIONS.length} quick questions (about 2 minutes) and Hive will explain things at exactly your level.
               There are no wrong answers here; it only tunes the AI.
@@ -232,7 +232,7 @@ export default function WelcomePage() {
                 );
               })}
             </div>
-            {answers[q.id] !== undefined && q.explain && <p className="fade-up mt-4 text-sm text-mute">💡 {q.explain}</p>}
+            {answers[q.id] !== undefined && q.explain && <p className="fade-up mt-4 text-sm text-mute"><span className="font-medium text-accent2">Why:</span> {q.explain}</p>}
             <div className="mt-6 flex justify-between">
               <button className="btn-ghost" onClick={() => setStep(step - 1)}><ArrowLeft className="h-4 w-4" /> Back</button>
               <div className="flex gap-2">

@@ -40,3 +40,14 @@ export const LANGUAGE_LABEL: Record<string, string> = {
   python: "Python", javascript: "JavaScript", typescript: "TypeScript", html: "HTML", css: "CSS", java: "Java", cpp: "C++",
   csharp: "C#", lua: "Lua", sql: "SQL", php: "PHP", go: "Go", rust: "Rust", ruby: "Ruby", swift: "Swift", text: "Text", c: "C",
 };
+
+/** What kind of project this is, from its settings (bot entry, build output) and language. Used for labels only. */
+export function projectKind(p: { language: string; settings?: Record<string, unknown> | null; tags?: string[] }): "bot" | "web" | "code" {
+  const s = (p.settings || {}) as Record<string, unknown>;
+  const tags = (p.tags || []).map((t) => t.toLowerCase());
+  if (s.bot_entry || tags.includes("discord") || tags.includes("bot")) return "bot";
+  if (p.language === "html" || p.language === "css" || s.output_dir || s.build_command || s.preview_command || tags.includes("website")) return "web";
+  return "code";
+}
+
+export const PROJECT_KIND_LABEL = { bot: "Discord bot", web: "Website", code: "Code" } as const;

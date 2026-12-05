@@ -14,6 +14,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  transpilePackages: ["geist"],
   reactStrictMode: true,
   compress: false, // keeps streamed AI responses flowing token by token through the proxy
   async rewrites() {

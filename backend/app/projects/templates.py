@@ -34,10 +34,10 @@ TEMPLATES: dict[str, dict] = {
 </html>
 """,
             "style.css": """* { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; background: #0b0d12; color: #f4f6fc; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #0b0b0a; color: #f2f0e9; }
 .hero { min-height: 100vh; display: grid; place-content: center; text-align: center; gap: 12px; }
-button { padding: 10px 18px; border: 0; border-radius: 8px; background: #7967f8; color: white; font-size: 16px; cursor: pointer; }
-button:hover { background: #6a57f0; }
+button { padding: 10px 18px; border: 0; border-radius: 8px; background: #d38e0b; color: #111111; font-size: 16px; cursor: pointer; }
+button:hover { background: #e09a17; }
 """,
             "script.js": """let clicks = 0;
 const button = document.getElementById("cta");
@@ -159,7 +159,7 @@ test("fizzBuzz", () => {
 </body>
 </html>
 """,
-            "style.css": "body{margin:0;display:grid;place-items:center;min-height:100vh;background:#0b0d12;color:#929bae;font-family:system-ui}canvas{background:#171d29;border:1px solid #273142;border-radius:8px}\n",
+            "style.css": "body{margin:0;display:grid;place-items:center;min-height:100vh;background:#0b0b0a;color:#9a968b;font-family:system-ui}canvas{background:#161614;border:1px solid #2a2925;border-radius:8px}\n",
             "game.js": """const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const player = { x: 230, y: 280, size: 20, speed: 4 };

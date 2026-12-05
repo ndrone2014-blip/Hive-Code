@@ -88,7 +88,7 @@ export default function ProjectsPage() {
         </div>
         <Seg value={scope} onChange={setScope} options={[["all", "All"], ["mine", "Mine"], ["shared", "Shared with me"]]} label="Owner" />
         <Seg value={archived ? "archived" : "active"} onChange={(v) => setArchived(v === "archived")} options={[["active", "Active"], ["archived", "Archived"]]} label="Status" />
-        <button className={clsx("btn-secondary btn-sm", favOnly && "!border-warn/60 !text-warn")} onClick={() => setFavOnly(!favOnly)} aria-pressed={favOnly}>
+        <button className={clsx("btn-secondary btn-sm", favOnly && "!border-accent/50 !text-accent2")} onClick={() => setFavOnly(!favOnly)} aria-pressed={favOnly}>
           <Star className={clsx("h-3.5 w-3.5", favOnly && "fill-warn")} /> Favorites
         </button>
         <label className="ml-auto flex items-center gap-2 text-xs text-mute">
@@ -106,15 +106,15 @@ export default function ProjectsPage() {
         <div className="mb-5 flex flex-wrap items-center gap-1.5 text-xs">
           {meta.folders.length > 0 && <>
             <span className="text-mute">Folders:</span>
-            <button className={clsx("chip", folder === null && "!border-accent !text-ink")} onClick={() => setFolder(null)}>All</button>
+            <button className={clsx("chip", folder === null && "!border-accent/50 !bg-accent/10 !text-accent2")} onClick={() => setFolder(null)}>All</button>
             {meta.folders.map((f) => (
-              <button key={f} className={clsx("chip", folder === f && "!border-accent !text-ink")} onClick={() => setFolder(folder === f ? null : f)}><Folder className="h-3 w-3" /> {f}</button>
+              <button key={f} className={clsx("chip", folder === f && "!border-accent/50 !bg-accent/10 !text-accent2")} onClick={() => setFolder(folder === f ? null : f)}><Folder className="h-3 w-3" /> {f}</button>
             ))}
           </>}
           {meta.tags.length > 0 && <>
             <span className="ml-2 text-mute">Tags:</span>
             {meta.tags.map((t) => (
-              <button key={t} className={clsx("chip", tag === t && "!border-accent !text-ink")} onClick={() => setTag(tag === t ? null : t)}>#{t}</button>
+              <button key={t} className={clsx("chip", tag === t && "!border-accent/50 !bg-accent/10 !text-accent2")} onClick={() => setTag(tag === t ? null : t)}>#{t}</button>
             ))}
           </>}
         </div>

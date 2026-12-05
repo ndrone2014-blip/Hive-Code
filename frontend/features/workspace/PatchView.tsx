@@ -7,7 +7,7 @@ export function PatchView({ patch, className }: { patch: string; className?: str
   if (!patch.trim()) return <p className="p-3 text-sm text-mute">No differences.</p>;
   const lines = patch.split("\n");
   return (
-    <pre className={clsx("overflow-auto rounded-lg border border-line bg-[#0e1118] p-2 font-mono text-[12px] leading-5", className)}>
+    <pre className={clsx("overflow-auto rounded-lg border border-line bg-editor p-2 font-mono text-[12px] leading-5", className)}>
       {lines.map((l, i) => (
         <div key={i} className={clsx(
           "whitespace-pre-wrap break-all px-1",

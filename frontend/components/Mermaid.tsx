@@ -13,7 +13,7 @@ export function Mermaid({ code, className }: { code: string; className?: string 
     (async () => {
       try {
         const mermaid = (await import("mermaid")).default;
-        mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict", fontFamily: "Inter, system-ui, sans-serif", maxTextSize: 200000 });
+        mermaid.initialize({ startOnLoad: false, theme: "base", securityLevel: "strict", fontFamily: (getComputedStyle(document.documentElement).getPropertyValue("--font-geist-sans").trim() || "system-ui") + ", sans-serif", themeVariables: { darkMode: true, primaryColor: "#1e1d1a", primaryTextColor: "#f2f0e9", primaryBorderColor: "#d38e0b", lineColor: "#9a968b", secondaryColor: "#161614", tertiaryColor: "#111110", background: "#0f0f0e", mainBkg: "#1e1d1a", nodeBorder: "#d38e0b", clusterBkg: "#161614", clusterBorder: "#3a3832", edgeLabelBackground: "#161614" }, maxTextSize: 200000 });
         const { svg } = await mermaid.render(id, code);
         if (!cancelled && ref.current) {
           ref.current.innerHTML = svg;

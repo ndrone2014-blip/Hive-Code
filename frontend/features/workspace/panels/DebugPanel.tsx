@@ -190,7 +190,7 @@ export function DebugPanel({ projectId, activePath, collectPython, stdin, breakp
                 <div key={key} className="mt-2 rounded border border-bad/30 bg-bad/5 p-1.5 text-[11.5px]">
                   <div className="flex items-start gap-1"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-bad" /><span><b>{err.type}</b>: {err.message}</span></div>
                   <div className="mt-0.5 flex flex-wrap gap-1 text-[10.5px] text-mute"><span className="chip">{err.category}</span>{err.path && <button className="font-mono hover:text-ink" onClick={() => onOpen(err.path!, err.line || undefined)}>{err.path}:{err.line}</button>}</div>
-                  {err.hint && <p className="mt-1 text-mute">💡 {err.hint}</p>}
+                  {err.hint && <p className="mt-1 text-mute"><span className="font-medium text-accent2">Hint:</span> {err.hint}</p>}
                   {err.frames && err.frames.length > 1 && (
                     <details className="mt-1"><summary className="cursor-pointer text-[10.5px] text-mute">Stack trace ({err.frames.length} frames)</summary>
                       <ul className="mt-0.5 font-mono text-[10.5px]">{err.frames.map((f, j) => <li key={j}><button className="hover:text-ink" onClick={() => onOpen(f.path, f.line)}>{f.path}:{f.line}{f.function ? ` in ${f.function}` : ""}</button></li>)}</ul>

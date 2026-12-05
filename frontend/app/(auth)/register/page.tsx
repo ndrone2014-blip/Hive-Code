@@ -42,9 +42,9 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="card p-7">
-      <h1 className="text-xl font-semibold">Create your Hive Code account</h1>
-      <p className="mt-1 mb-6 text-sm text-mute">Free forever. Takes 30 seconds.</p>
+    <div className="rounded-xl border border-line bg-card p-7 shadow-panel sm:p-8">
+      <h1 className="text-[22px] font-semibold tracking-tight">Create your Hive Code account</h1>
+      <p className="mt-1.5 mb-7 text-[13.5px] text-mute">Free forever. Takes 30 seconds.</p>
       <GoogleButton next="/welcome" label="Sign up with Google" />
       <form onSubmit={submit} className="space-y-4">
         <div>
@@ -67,7 +67,7 @@ export default function RegisterPage() {
           </ul>
         </div>
         <ErrorBox message={error} />
-        <button className="btn-primary w-full py-2.5" disabled={busy}>{busy && <Spinner />} Create account</button>
+        <button className="btn-primary btn-lg w-full" disabled={busy}>{busy && <Spinner />} Create account</button>
       </form>
       <p className="mt-6 text-center text-sm text-mute">
         Already have an account? <Link href="/login" className="text-accent2 hover:underline">Sign in</Link>
