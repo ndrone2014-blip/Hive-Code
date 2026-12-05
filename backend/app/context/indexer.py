@@ -7,6 +7,7 @@ import posixpath
 import re
 from dataclasses import dataclass
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Project, ProjectIndex, utcnow
@@ -327,7 +328,15 @@ def get_index(db: Session, project: Project, refresh: bool = False) -> tuple[Pro
     row.data = built.data
     row.summary = built.summary
     row.updated_at = utcnow()
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another request built the same index at the same moment (e.g. several files opened at once).
+        db.rollback()
+        row = db.get(ProjectIndex, project.id)
+        if row is None:
+            raise
+        return row, False
     return row, True
 
 

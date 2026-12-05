@@ -30,6 +30,14 @@ class Settings(BaseSettings):
 
     # --- Database ----------------------------------------------------------
     database_url: str = "postgresql+psycopg://hive:hive@localhost:5432/hive"
+    # Connection pool. Sync endpoints and their dependencies run in a thread pool; if that pool can
+    # hold more requests than the database pool has connections, requests holding a connection can
+    # wait forever for a free thread (and Render restarts the hung server). So the server's worker
+    # threads (db_worker_threads) are always kept below db_pool_size + db_max_overflow.
+    db_pool_size: int = 10
+    db_max_overflow: int = 30
+    db_pool_timeout: float = 15.0
+    db_worker_threads: int = 30
     auto_create_tables: bool = False  # tests / quick local runs only; production uses Alembic
 
     # --- Storage -----------------------------------------------------------

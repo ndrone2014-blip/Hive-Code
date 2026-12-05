@@ -7,6 +7,7 @@ import traceback
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -55,6 +56,12 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        # Keep worker threads below the database pool size (see db_worker_threads in config).
+        import anyio.to_thread
+
+        st = get_settings()
+        anyio.to_thread.current_default_thread_limiter().total_tokens = max(
+            4, min(st.db_worker_threads, st.db_pool_size + st.db_max_overflow - 5))
         if get_settings().auto_create_tables:
             import app.models  # noqa: F401
 
@@ -102,12 +109,17 @@ def create_app() -> FastAPI:
         if isinstance(exc, HTTPException):
             raise exc
         log.error("Unhandled error on %s %s\n%s", request.method, request.url.path, traceback.format_exc())
-        try:
+        def _record() -> None:
             from app.services.events import audit
 
             with dbs.SessionLocal() as db:
                 audit(db, "error", type(exc).__name__, target=f"{request.method} {request.url.path}"[:200],
                       detail={"message": str(exc)[:300]})
+
+        # Off the event loop: a blocking database call here would freeze every request when the
+        # connection pool is busy (which is often exactly when errors happen).
+        try:
+            await run_in_threadpool(_record)
         except Exception:
             pass
         # Never leak internals to the client.
