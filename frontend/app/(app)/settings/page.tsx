@@ -107,93 +107,9 @@ function Profile() {
 }
 
 function Providers() {
-  const { toast } = useDialogs();
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [creds, setCreds] = useState<{ provider: string; hint: string; base_url: string | null }[]>([]);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [key, setKey] = useState("");
-  const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => {
-    get<{ providers: ProviderInfo[] }>("/ai/providers").then((r) => setProviders(r.providers)).catch(() => undefined);
-    get<typeof creds>("/ai/credentials").then(setCreds).catch(() => undefined);
-  }, []);
-  useEffect(() => load(), [load]);
-
-  async function save(name: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await post<{ health: { ok: boolean; message?: string } }>("/ai/credentials", { provider: name, api_key: key, base_url: name === "ollama" ? url : null });
-      setEditing(null);
-      setKey("");
-      load();
-      toast(r.health.ok ? "Key saved and working ✓" : `Key saved, but the check failed: ${r.health.message || "unknown error"}`, r.health.ok ? "ok" : "bad");
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <Section id="providers" title="AI providers" desc="Automatic mode uses the first available provider and falls back to the next. Your own keys are encrypted and never shown again.">
-      <div className="space-y-2">
-        {providers.map((p) => {
-          const cred = creds.find((c) => c.provider === p.name);
-          return (
-            <div key={p.name} className="rounded-lg border border-line bg-bg2 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    {p.label}
-                    {p.configured ? (
-                      <span className="chip !text-ok">{p.source === "user" ? "your key" : "provided by site"}</span>
-                    ) : (
-                      <span className="chip">not set up</span>
-                    )}
-                  </div>
-                  <div className="mt-0.5 text-xs text-mute">
-                    Model: {p.model} · {cred ? `Key ${cred.hint || cred.base_url}` : KEY_LINKS[p.name].hint}
-                  </div>
-                </div>
-                <div className="flex gap-1.5">
-                  <a className="btn-ghost btn-sm" href={KEY_LINKS[p.name].url} target="_blank" rel="noopener noreferrer">
-                    Get key <ExternalLink className="h-3 w-3" />
-                  </a>
-                  <button className="btn-secondary btn-sm" onClick={() => { setEditing(editing === p.name ? null : p.name); setError(null); }}>
-                    <KeyRound className="h-3.5 w-3.5" /> {cred ? "Replace" : "Add key"}
-                  </button>
-                  {cred && (
-                    <button className="btn-ghost btn-sm" aria-label={`Remove ${p.label} key`} onClick={async () => { await del(`/ai/credentials/${p.name}`); load(); toast("Key removed"); }}>
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-              {editing === p.name && (
-                <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); save(p.name); }}>
-                  {p.name === "ollama" && (
-                    <input className="input min-w-60 flex-1" placeholder="https://your-ollama-host/v1" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Ollama URL" />
-                  )}
-                  <input
-                    className="input min-w-60 flex-1 font-mono"
-                    type="password"
-                    autoComplete="off"
-                    placeholder={p.name === "ollama" ? "API key (optional)" : "Paste your API key"}
-                    value={key}
-                    onChange={(e) => setKey(e.target.value)}
-                    aria-label={`${p.label} API key`}
-                  />
-                  <button className="btn-primary" disabled={busy}>{busy && <Spinner />} Save & test</button>
-                </form>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <ErrorBox message={error} className="mt-3" />
+    <Section id="providers" title="AI providers" desc="Keys, priority order, preferred models and tests now live on their own page.">
+      <Link className="btn-secondary" href="/ai-providers">Open AI Providers</Link>
     </Section>
   );
 }

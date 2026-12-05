@@ -59,6 +59,26 @@ export type ChatMessage = {
   created_at?: string;
 };
 
+export type ProviderCatalogEntry = {
+  name: string;
+  label: string;
+  base_url: string;
+  model: string;
+  fast_model: string;
+  docs_url: string;
+  signup_url: string;
+  keys_url: string;
+  auth: "api_key" | "api_key_and_account" | "none_or_url";
+  free_kind: "free" | "trial" | "local" | "paid";
+  free_note: string;
+  source_url: string;
+  capabilities: string[];
+  models_endpoint: boolean;
+  key_hint: string;
+  extra_fields: string[];
+  verified: string;
+};
+
 export type ProviderInfo = {
   name: string;
   label: string;
@@ -66,6 +86,14 @@ export type ProviderInfo = {
   source: "platform" | "user" | null;
   model: string;
   fast_model: string;
+  priority?: number;
+  has_own_key?: boolean;
+  platform_key?: boolean;
+  admin_disabled?: boolean;
+  user_disabled?: boolean;
+  allowed_models?: string[];
+  recent_failure?: { kind: string; message: string; seconds_ago: number } | null;
+  info?: ProviderCatalogEntry;
 };
 
 export type Diagnostic = {

@@ -10,6 +10,7 @@ import {
   Bot,
   Blocks,
   Code2,
+  Cpu,
   FolderKanban,
   Rocket,
   Search,
@@ -51,6 +52,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "Platform",
     items: [
+      { href: "/ai-providers", label: "AI Providers", icon: Cpu },
       { href: "/extensions", label: "Extensions", icon: Blocks },
       { href: "/usage", label: "Usage", icon: BarChart3 },
       { href: "/docs", label: "Docs", icon: BookOpen },
