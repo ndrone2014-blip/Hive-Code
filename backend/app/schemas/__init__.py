@@ -104,17 +104,28 @@ class ProjectPatch(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     language: str | None = Field(default=None, max_length=40)
     archived: bool | None = None
+    folder: str | None = Field(default=None, max_length=120)
+    tags: list[str] | None = Field(default=None, max_length=12)
+    favorite: bool | None = None
+    settings: dict | None = None
 
 
 class ProjectOut(ORM):
     id: uuid.UUID
+    owner_id: uuid.UUID
     name: str
     description: str
     language: str
     archived: bool
     size_bytes: int
+    folder: str = ""
+    tags: list[str] = []
+    favorite: bool = False
+    settings: dict = {}
+    last_opened_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    role: str = "owner"
 
 
 class FileOut(ORM):

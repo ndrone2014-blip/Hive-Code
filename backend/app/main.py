@@ -12,7 +12,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app.admin.ops import router as admin_ops_router
 from app.admin.routes import router as admin_router
+from app.api.extensions import router as extensions_router
+from app.api.insights import router as insights_router
+from app.api.search import router as search_router
+from app.deploy.routes import host_middleware_factory
+from app.deploy.routes import router as deploy_router
+from app.git.github import router as github_router
+from app.git.routes import router as git_router
+from app.projects.backup_routes import router as backup_router
+from app.runtime.routes import router as runtime_router
+from app.teams.routes import router as teams_router
 from app.agent.routes import router as agent_router
 from app.api.ai import router as ai_router
 from app.api.dashboard import router as dashboard_router
@@ -103,8 +114,12 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": "Something went wrong on our side. It has been logged."}, status_code=500)
 
     for r in (auth_router, google_router, projects_router, ai_router, agent_router, exec_router,
-              dashboard_router, drive_router, admin_router):
+              dashboard_router, drive_router, admin_router, admin_ops_router, insights_router, runtime_router,
+              git_router, github_router, backup_router, teams_router, deploy_router, search_router, extensions_router):
         app.include_router(r)
+
+    # Deployed sites on their own hosts ({slug}.DEPLOY_BASE_DOMAIN and verified custom domains).
+    app.middleware("http")(host_middleware_factory())
 
     @app.get("/api/health")
     def health():

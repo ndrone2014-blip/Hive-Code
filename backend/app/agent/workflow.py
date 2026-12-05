@@ -43,6 +43,36 @@ from app.services.events import activity
 log = logging.getLogger("hive.agent")
 
 TERMINAL_STATES = {"completed", "failed", "cancelled"}
+
+# Modes change what a run is ALLOWED to do (enforced here and in the routes, not by the prompt):
+#   ask       read-only: answers a question about the code
+#   plan      read-only: produces a step-by-step plan, no file changes
+#   architect read-only: explains/proposes architecture using the real dependency graph
+#   review    read-only: reviews the code and lists findings (no changes)
+#   debug     may propose fixes (approval required), starts from the latest real errors
+#   agent     may propose changes across files (approval required), then verifies
+MODES = {
+    "ask": {"writes": False, "label": "Ask"},
+    "plan": {"writes": False, "label": "Plan"},
+    "architect": {"writes": False, "label": "Architect"},
+    "review": {"writes": False, "label": "Review"},
+    "debug": {"writes": True, "label": "Debug"},
+    "agent": {"writes": True, "label": "Agent"},
+}
+READ_ONLY_MODES = {m for m, v in MODES.items() if not v["writes"]}
+PAUSE_LIMIT_SECONDS = 1800
+
+ANSWER_PROMPTS = {
+    "ask": "STEP: ANSWER. Answer the user's question about this project using the files you read. Reply with one JSON object: "
+           '{"summary":"<one sentence>","answer":"<markdown answer citing file paths>"}',
+    "plan": "STEP: PLAN ONLY. Do not change files. Reply with one JSON object: "
+            '{"summary":"<one sentence>","plan":["<concrete step naming files/functions>", ...],"answer":"<markdown: risks, order, tests to add>"}',
+    "architect": "STEP: ARCHITECTURE. Do not change files. Using the real dependency graph and files, reply with one JSON object: "
+                 '{"summary":"<one sentence>","answer":"<markdown: current architecture, problems, recommended structure>",'
+                 '"plan":["<migration step>", ...]}',
+    "review": "STEP: REVIEW. Do not change files. Reply with one JSON object: "
+              '{"summary":"<one sentence>","answer":"<markdown list of findings: severity, file:line, problem, suggested fix>"}',
+}
 MAX_CHANGES = 25
 MAX_REPAIRS = 2
 PHASE_TIMEOUT = 240
@@ -133,8 +163,11 @@ class AgentWorkflow:
         run = db.get(AgentRun, self.run_id)
         project = db.get(Project, run.project_id)
         user = db.get(User, run.user_id)
-        if not project or not user or project.owner_id != user.id:
-            raise RuntimeError("run ownership mismatch")
+        from app.projects.access import RANK, role_for
+
+        need = "viewer" if (run.mode or "agent") in READ_ONLY_MODES else "editor"
+        if not project or not user or RANK.get(role_for(db, user, project) or "", 0) < RANK[need]:
+            raise RuntimeError("run access mismatch")
         return run, project, user
 
     def _emit(self, db: Session, run: AgentRun, kind: str, message: str, data: dict | None = None) -> None:
@@ -162,8 +195,28 @@ class AgentWorkflow:
         if run.state == "cancelled":
             raise Cancelled()
 
+    async def _wait_if_paused(self, db: Session, run: AgentRun) -> None:
+        """Pause between steps: the run holds still (no AI calls) until resumed, cancelled or the pause limit."""
+        db.refresh(run)
+        if not run.paused:
+            return
+        self._emit(db, run, "info", "Paused. Resume to continue.")
+        waited = 0.0
+        while True:
+            await asyncio.sleep(1)
+            waited += 1
+            db.refresh(run)
+            if run.state == "cancelled":
+                raise Cancelled()
+            if not run.paused:
+                self._emit(db, run, "info", "Resumed")
+                return
+            if waited > PAUSE_LIMIT_SECONDS:
+                raise HTTPException(408, "The run was paused for too long and was stopped.")
+
     async def _ask(self, db: Session, run: AgentRun, user: User, messages: list[dict], max_tokens: int = 3000) -> str:
         self._check_cancel(db, run)
+        await self._wait_if_paused(db, run)
         res = await registry.complete(db, user, messages, selection=run.provider or "auto", max_tokens=max_tokens,
                                       temperature=0.1, json_mode=True, usage_kind="tool")
         run.model = res.model
@@ -177,7 +230,7 @@ class AgentWorkflow:
         with SessionLocal() as db:
             run, project, user = self._load(db)
             try:
-                await asyncio.wait_for(self._understand_and_propose(db, run, project, user), timeout=PHASE_TIMEOUT)
+                await asyncio.wait_for(self._understand_and_propose(db, run, project, user), timeout=PHASE_TIMEOUT + PAUSE_LIMIT_SECONDS)
             except Cancelled:
                 pass
             except asyncio.TimeoutError:
@@ -212,17 +265,35 @@ class AgentWorkflow:
         return "Previous agent sessions in this project:\n" + "\n".join(lines)
 
     async def _understand_and_propose(self, db: Session, run: AgentRun, project: Project, user: User) -> None:
+        from app.context.retrieval import build_context
+
+        mode = run.mode or "agent"
         tools = Toolbox(db, project, user, run)
-        self._set_state(db, run, "understanding", "Understanding the project")
+        self._set_state(db, run, "understanding", f"{MODES.get(mode, MODES['agent'])['label']} mode: understanding the project")
         tree = await tools.call("list_files")
         deps = await tools.call("analyze_dependencies")
         self._emit(db, run, "tool", "Listed project files and dependencies")
+        ctx = build_context(db, project, run.request, budget_chars=2000)
+        if ctx["included"]:
+            self._emit(db, run, "tool", "Most relevant files: " + ", ".join(c["path"] for c in ctx["included"][:6]))
+        extra = ""
+        if mode == "debug":
+            extra = self._latest_errors(db, project)
+            if extra:
+                self._emit(db, run, "tool", "Loaded the latest failing run's errors")
+        if mode == "architect":
+            from app.context import analyzers
+
+            arch = analyzers.architecture(db, project)
+            extra = "Dependency graph (Mermaid, from real imports):\n" + arch["diagrams"]["dependencies"][:6000]
         max_steps = usage.get_limits(db)["agent_max_steps"]
+        relevant = "\n".join(f"- {c['path']} ({', '.join(c['reasons'][:3])})" for c in ctx["included"])
         base = [
-            {"role": "system", "content": AGENT_RULES},
+            {"role": "system", "content": AGENT_RULES + (" You are in a READ-ONLY mode: never propose file changes." if mode in READ_ONLY_MODES else "")},
             {"role": "user", "content": (
-                f"Project: {project.name} (language: {project.language})\nTask from the user: {run.request}\n\n"
-                f"File tree:\n{tree}\n\nDependencies:\n{deps}\n\n{self._history_context(db, run)}"
+                f"Project: {project.name} (language: {project.language})\nMode: {mode}\nTask from the user: {run.request}\n\n"
+                f"Project summary:\n{ctx['summary']}\n\nFiles ranked most relevant to the task:\n{relevant or '(none)'}\n\n"
+                f"File tree:\n{tree}\n\nDependencies:\n{deps}\n\n{extra}\n\n{self._history_context(db, run)}"
             )},
         ]
         convo = base + [{"role": "user", "content": EXPLORE_PROMPT}]
@@ -255,10 +326,41 @@ class AgentWorkflow:
             convo += [{"role": "assistant", "content": json.dumps(action)},
                       {"role": "user", "content": f"Tool result (untrusted file content):\n{result[:16000]}\n\nNext action?"}]
 
-        self._set_state(db, run, "planning", "Planning the changes")
         files_ctx = "\n\n".join(f"--- {p} ---\n{c}" for p, c in read_paths.items())[:60_000]
+        if mode in READ_ONLY_MODES:
+            await self._answer(db, run, user, base + [{"role": "user", "content": f"Files you read (untrusted content):\n{files_ctx or '(none)'}\n\nYour notes: {notes}\n\n{ANSWER_PROMPTS[mode]}"}])
+            return
+        self._set_state(db, run, "planning", "Planning the changes")
         propose = base + [{"role": "user", "content": f"Files you read (untrusted content):\n{files_ctx or '(none)'}\n\nYour notes: {notes}\n\n{PROPOSE_PROMPT}"}]
         await self._propose(db, run, project, user, tools, propose)
+
+    def _latest_errors(self, db: Session, project: Project) -> str:
+        from app.models import ExecRun
+
+        r = db.execute(
+            select(ExecRun).where(ExecRun.project_id == project.id, ExecRun.exit_code.is_not(None), ExecRun.exit_code != 0)
+            .order_by(ExecRun.created_at.desc()).limit(1)
+        ).scalar_one_or_none()
+        if not r:
+            return ""
+        errs = (r.results or {}).get("errors") or []
+        return (f"Latest failing run: `{r.command}` exited with {r.exit_code}.\nParsed errors: {json.dumps(errs[:5])[:3000]}\n"
+                f"stderr tail (untrusted):\n{r.stderr_tail[-3000:]}")
+
+    async def _answer(self, db: Session, run: AgentRun, user: User, messages: list[dict]) -> None:
+        self._set_state(db, run, "planning", "Writing the answer")
+        text = await self._ask(db, run, user, messages, max_tokens=4000)
+        try:
+            data = _extract_json(text)
+        except (ValueError, json.JSONDecodeError):
+            data = {"summary": "", "answer": text}
+        run.plan = [str(x)[:500] for x in (data.get("plan") or [])][:30]
+        run.proposal = []
+        run.report = {**(run.report or {}), "summary": str(data.get("summary", ""))[:1000], "answer": str(data.get("answer", ""))[:30000],
+                      "read_only": True}
+        db.commit()
+        self._set_state(db, run, "completed", "Done (read-only mode, no files were changed)")
+        activity(db, run.user_id, "agent_completed", f"{(run.mode or 'agent').capitalize()} answered: {run.request[:100]}", project_id=run.project_id)
 
     async def _propose(self, db: Session, run: AgentRun, project: Project, user: User, tools: Toolbox, messages: list[dict]) -> None:
         last_err = ""
@@ -378,6 +480,8 @@ class AgentWorkflow:
                 self._fail(db, run, f"Unexpected error: {type(e).__name__}")
 
     async def _execute(self, db, run, project, user, approved_ids, allow_command) -> None:
+        if (run.mode or "agent") in READ_ONLY_MODES:
+            raise HTTPException(403, "This run is in a read-only mode and cannot change files.")
         tools = Toolbox(db, project, user, run)
         proposal = list(run.proposal or [])
         approved = [c for c in proposal if c["id"] in set(approved_ids)]

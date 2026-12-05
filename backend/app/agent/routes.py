@@ -14,6 +14,7 @@ from app.core import pubsub
 from app.database.session import SessionLocal, get_db
 from app.models import AgentRun, AgentToolExecution, User
 from app.projects import service as projects
+from app.projects.access import get_project
 from app.providers import registry
 from app.security.crypto import sign_payload, verify_payload
 from app.services import usage
@@ -26,6 +27,7 @@ class RunIn(BaseModel):
     project_id: uuid.UUID
     request: str = Field(min_length=3, max_length=8000)
     provider: str = "auto"
+    mode: str = Field(default="agent", pattern="^(ask|plan|agent|debug|architect|review)$")
 
 
 class ApproveIn(BaseModel):
@@ -46,6 +48,8 @@ def run_out(db: Session, run: AgentRun, include_tools: bool = True) -> dict:
         "plan": run.plan, "proposal": run.proposal, "test_command": run.test_command, "report": run.report,
         "events": run.events, "error": run.error, "provider": run.provider, "model": run.model,
         "steps_used": run.steps_used, "repair_attempts": run.repair_attempts,
+        "mode": run.mode or "agent", "paused": bool(run.paused), "parent_run_id": str(run.parent_run_id) if run.parent_run_id else None,
+        "writes_allowed": (run.mode or "agent") not in workflow.READ_ONLY_MODES,
         "created_at": run.created_at, "finished_at": run.finished_at,
     }
     if include_tools:
@@ -61,7 +65,12 @@ def run_out(db: Session, run: AgentRun, include_tools: bool = True) -> dict:
 
 @router.post("/api/agent/runs", status_code=201)
 async def create_run(body: RunIn, user: User = Depends(require_verified), db: Session = Depends(get_db)):
-    project = projects.get_owned_project(db, user, body.project_id)
+    return await _create(body, user, db)
+
+
+async def _create(body: RunIn, user: User, db: Session, parent_id: uuid.UUID | None = None):
+    need = "viewer" if body.mode in workflow.READ_ONLY_MODES else "editor"
+    project = get_project(db, user, body.project_id, need=need)
     registry.resolve(db, user, body.provider)  # clear error now if no provider is configured
     usage.check(db, user.id, "agent_run")
     usage.check(db, user.id, "ai_request")
@@ -72,7 +81,8 @@ async def create_run(body: RunIn, user: User = Depends(require_verified), db: Se
     ).scalars().all()
     if len(active) >= 2:
         raise HTTPException(429, "You already have agent runs in progress. Wait for them or cancel one.")
-    run = AgentRun(user_id=user.id, project_id=project.id, request=body.request.strip(), provider=body.provider, events=[])
+    run = AgentRun(user_id=user.id, project_id=project.id, request=body.request.strip(), provider=body.provider, events=[],
+                   mode=body.mode, parent_run_id=parent_id)
     db.add(run)
     db.commit()
     usage.record(db, user.id, "agent_run")
@@ -88,6 +98,7 @@ def list_runs(project_id: uuid.UUID | None = None, user: User = Depends(get_curr
         stmt = stmt.where(AgentRun.project_id == project_id)
     rows = db.execute(stmt.order_by(AgentRun.created_at.desc()).limit(50)).scalars()
     return [{"id": str(r.id), "project_id": str(r.project_id), "request": r.request[:300], "state": r.state,
+             "mode": r.mode or "agent", "paused": bool(r.paused), "steps_used": r.steps_used,
              "created_at": r.created_at, "finished_at": r.finished_at} for r in rows]
 
 
@@ -125,6 +136,33 @@ async def cancel(run_id: uuid.UUID, user: User = Depends(get_current_user), db: 
     return {"ok": True, "state": run.state}
 
 
+@router.post("/api/agent/runs/{run_id}/pause")
+def pause(run_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    run = _owned_run(db, user, run_id)
+    if run.state not in ("queued", "understanding", "planning"):
+        raise HTTPException(409, "Only a run that is still thinking can be paused.")
+    run.paused = True
+    db.commit()
+    return {"ok": True, "paused": True}
+
+
+@router.post("/api/agent/runs/{run_id}/resume")
+def resume(run_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    run = _owned_run(db, user, run_id)
+    run.paused = False
+    db.commit()
+    return {"ok": True, "paused": False}
+
+
+@router.post("/api/agent/runs/{run_id}/retry", status_code=201)
+async def retry(run_id: uuid.UUID, user: User = Depends(require_verified), db: Session = Depends(get_db)):
+    old = _owned_run(db, user, run_id)
+    if old.state not in workflow.TERMINAL_STATES:
+        raise HTTPException(409, "Wait for the run to finish (or cancel it) before retrying.")
+    body = RunIn(project_id=old.project_id, request=old.request, provider=old.provider or "auto", mode=old.mode or "agent")
+    return await _create(body, user, db, parent_id=old.id)
+
+
 @router.post("/api/agent/runs/{run_id}/revert")
 def revert(run_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     run = _owned_run(db, user, run_id)
@@ -151,7 +189,7 @@ def ws_ticket(body: TicketIn, user: User = Depends(get_current_user), db: Sessio
     if kind == "agent":
         _owned_run(db, user, oid)
     elif kind == "project":
-        projects.get_owned_project(db, user, oid)
+        get_project(db, user, oid)
     else:
         raise HTTPException(400, "Bad channel.")
     return {"ticket": sign_payload({"u": str(user.id), "ch": f"{kind}:{oid}"}, ttl_seconds=60)}

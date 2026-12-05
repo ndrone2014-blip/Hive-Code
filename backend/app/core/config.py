@@ -56,6 +56,21 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
+    # --- GitHub OAuth (optional: import repos, push/pull) -------------------
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    # Tests only: allow file:/// remotes so push/pull can be tested without GitHub.
+    git_allow_local_remotes: bool = False
+
+    # --- Hosting of user sites (optional) ----------------------------------
+    # Deployed static sites are always reachable at {backend}/sites/{slug}/.
+    # Set DEPLOY_BASE_DOMAIN (e.g. sites.example.com, with a wildcard DNS record pointing
+    # at this backend) to also serve them at https://{slug}.{DEPLOY_BASE_DOMAIN}.
+    deploy_base_domain: str = ""
+    # The DNS target users point their custom domains at (CNAME). Required for custom domains.
+    custom_domain_target: str = ""
+    max_deploy_mb: int = 25
+
     # --- Admin bootstrap ---------------------------------------------------
     # Comma-separated emails that become administrators when they verify / sign in.
     # This is the ONLY way to become admin besides an existing admin promoting you.
@@ -119,6 +134,10 @@ class Settings(BaseSettings):
     @property
     def google_enabled(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def github_enabled(self) -> bool:
+        return bool(self.github_client_id and self.github_client_secret)
 
     @property
     def email_enabled(self) -> bool:

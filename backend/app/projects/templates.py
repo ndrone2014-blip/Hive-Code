@@ -231,8 +231,22 @@ print("Total score: " .. total)
 }
 
 
+from app.projects.templates_extra import EXTRA_TEMPLATES  # noqa: E402
+
+TEMPLATES.update(EXTRA_TEMPLATES)
+
+CATEGORIES = {
+    "blank": "Basics", "python": "Basics", "node": "Basics", "lua": "Basics",
+    "website": "Web", "canvas-game": "Web", "nextjs": "Web", "react-vite": "Web",
+    "flask-api": "APIs", "fastapi": "APIs",
+    "discord-py": "Discord bots", "discord-js": "Discord bots", "discord-ts": "Discord bots",
+    "roblox": "Games", "csharp": "Desktop",
+}
+
+
 def list_templates() -> list[dict]:
     return [
-        {"id": k, "title": v["title"], "description": v["description"], "language": v["language"], "files": list(v["files"])}
+        {"id": k, "title": v["title"], "description": v["description"], "language": v["language"], "files": list(v["files"]),
+         "category": CATEGORIES.get(k, "Other"), "settings": v.get("settings", {})}
         for k, v in TEMPLATES.items()
     ]
