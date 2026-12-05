@@ -32,8 +32,8 @@ function Verify() {
       });
   }, [token, refresh]);
   return (
-    <div className="card p-7">
-      <h1 className="mb-5 text-xl font-semibold">Email verification</h1>
+    <div className="rounded-xl border border-line bg-card p-7 shadow-panel sm:p-8">
+      <h1 className="mb-5 text-[22px] font-semibold tracking-tight">Email verification</h1>
       {state === "working" && <div className="flex items-center gap-2 text-mute"><Spinner /> Verifying…</div>}
       {state === "ok" && (
         <NoticeBox tone="ok">

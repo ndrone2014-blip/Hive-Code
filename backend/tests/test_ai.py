@@ -2,13 +2,16 @@ import json
 
 from app.database.session import SessionLocal
 from app.models import UserCredential
+from app.providers.base import StreamEvent
 from tests.conftest import ScriptedProvider, use_providers
 
 
 def _sse_events(text: str):
     out = []
     for block in text.strip().split("\n\n"):
-        lines = block.split("\n")
+        lines = [ln for ln in block.split("\n") if not ln.startswith(":")]  # SSE comments (keep-alives)
+        if not lines:
+            continue
         ev = lines[0].removeprefix("event: ")
         data = json.loads(lines[1].removeprefix("data: "))
         out.append((ev, data))
@@ -62,6 +65,42 @@ def test_provider_fallback(alice):
     good.replies = ["streamed from groq"]
     events = _sse_events(alice.post(f"/api/conversations/{conv}/messages", json={"content": "hi"}).text)
     assert events[0][1]["provider"] == "groq"
+
+
+def test_slow_provider_falls_back_and_stream_starts_at_once(alice, monkeypatch):
+    """A provider that doesn't start answering in time is skipped; the response itself starts at once
+    (keep-alive comments) so proxies with a first-byte limit (Netlify edge: 40 s) don't cut it off."""
+    import asyncio
+
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "ai_first_token_seconds", 0.2)
+
+    class SlowProvider(ScriptedProvider):
+        async def stream(self, messages, model=None, max_tokens=2048, temperature=0.3):
+            await asyncio.sleep(5)
+            yield StreamEvent("delta", text="too late")
+
+    use_providers(SlowProvider("gemini"), ScriptedProvider("groq", ["fast answer"]))
+    conv = alice.post("/api/conversations", json={}).json()["id"]
+    r = alice.post(f"/api/conversations/{conv}/messages", json={"content": "hi"})
+    assert r.status_code == 200
+    assert r.text.startswith(": connected")
+    events = _sse_events(r.text)
+    assert events[0] == ("meta", events[0][1]) and events[0][1]["provider"] == "groq"
+    assert "".join(d["text"] for e, d in events if e == "delta") == "fast answer"
+
+
+def test_stream_reports_error_when_every_provider_fails(alice):
+    use_providers(ScriptedProvider("gemini", fail_with=503))
+    conv = alice.post("/api/conversations", json={}).json()["id"]
+    r = alice.post(f"/api/conversations/{conv}/messages", json={"content": "hi", "provider": "gemini"})
+    assert r.status_code == 200
+    events = _sse_events(r.text)
+    assert events[0][0] == "error" and "Try another provider" in events[0][1]["message"]
+    assert events[-1][0] == "done"
+    msgs = alice.get(f"/api/conversations/{conv}").json()["messages"]
+    assert msgs[-1]["role"] == "assistant" and msgs[-1]["error"]
 
 
 def test_all_providers_fail(alice):

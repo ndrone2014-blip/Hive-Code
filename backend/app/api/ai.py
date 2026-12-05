@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -17,6 +18,7 @@ from app.auth.deps import get_current_user, require_verified
 from app.database.session import SessionLocal, get_db
 from app.models import Conversation, Message, User, UserCredential, utcnow
 from app.projects import service as projects
+from app.projects.access import get_project
 from app.providers import registry
 from app.providers.base import PROVIDER_NAMES, ProviderError
 from app.security.crypto import EncryptionUnavailable, encrypt_secret, mask_secret
@@ -39,10 +41,118 @@ def providers(user: User = Depends(get_current_user), db: Session = Depends(get_
     return {"providers": registry.provider_status(db, user)}
 
 
+@router.get("/ai/catalog")
+def provider_catalog(user: User = Depends(get_current_user)):
+    """What each provider offers, its free tier (as documented, with the date it was checked) and links."""
+    from app.providers.catalog import CATALOG
+
+    return {"providers": [CATALOG[n].public() for n in PROVIDER_NAMES]}
+
+
+def _provider_for(db: Session, user: User, name: str):
+    if name not in PROVIDER_NAMES:
+        raise HTTPException(404, "Unknown provider.")
+    p = next((p for p in registry.available_providers(db, user) if p.name == name), None)
+    if p is None:
+        raise HTTPException(400, "Add a key for this provider first (or turn it back on).")
+    return p
+
+
+@router.get("/ai/providers/{name}/models")
+async def provider_models(name: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Models the key can use, asked from the provider itself. Providers without a models API
+    return the catalog's suggested models and say so."""
+    from app.providers.catalog import CATALOG
+
+    p = _provider_for(db, user, name)
+    info = CATALOG[name]
+    if not info.models_endpoint:
+        return {"models": [m for m in (info.model, info.fast_model) if m], "source": "catalog",
+                "note": f"{info.label} has no API that lists models, so these are Hive Code's suggestions. "
+                        f"Any model name from {info.label}'s docs can be typed in."}
+    if not limiter.hit(f"models:{user.id}", 20, 60):
+        raise HTTPException(429, "Too many model lookups. Try again in a minute.")
+    try:
+        models = await p.list_models()
+    except ProviderError as e:
+        registry.note_failure(name, e)
+        raise HTTPException(502, e.public())
+    return {"models": sorted(set(models))[:500], "source": "provider"}
+
+
+@router.post("/ai/providers/{name}/test")
+async def test_provider(name: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not limiter.hit(f"ptest:{user.id}", 10, 60):
+        raise HTTPException(429, "Too many tests. Try again in a minute.")
+    p = _provider_for(db, user, name)
+    health = await p.health()
+    audit(db, "ai", "provider_tested", actor_id=user.id, target=name, detail={"ok": bool(health.get("ok"))})
+    return {"source": p.source, "model": p.model, **health}
+
+
+class AIPrefsIn(BaseModel):
+    order: list[str] = Field(default_factory=list, max_length=20)
+    disabled: list[str] = Field(default_factory=list, max_length=20)
+    models: dict[str, str] = Field(default_factory=dict)
+
+
+@router.get("/ai/preferences")
+def get_ai_prefs(user: User = Depends(get_current_user)):
+    return {**registry.user_ai_prefs(user), "effective_order": registry.provider_order(user)}
+
+
+@router.put("/ai/preferences")
+def put_ai_prefs(body: AIPrefsIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    bad = [n for n in body.order + body.disabled + list(body.models) if n not in PROVIDER_NAMES]
+    if bad:
+        raise HTTPException(400, f"Unknown provider: {bad[0]}")
+    models = {k: v.strip()[:120] for k, v in body.models.items() if v.strip()}
+    if any(not re.match(r"^[\w@:./+-]+$", v) for v in models.values()):
+        raise HTTPException(400, "Model names can only use letters, numbers and @ : . / + - _")
+    seen: list[str] = []
+    for n in body.order:
+        if n not in seen:
+            seen.append(n)
+    user.preferences = {**(user.preferences or {}), "ai": {"order": seen, "disabled": sorted(set(body.disabled)), "models": models}}
+    db.commit()
+    return get_ai_prefs(user)
+
+
+class ProjectAIPolicyIn(BaseModel):
+    enabled: bool = True
+    providers: list[str] | None = None
+    exclude: list[str] = Field(default_factory=list, max_length=50)
+
+
+@router.get("/projects/{project_id}/ai-policy")
+def get_ai_policy(project_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.providers.privacy import policy
+
+    return policy(get_project(db, user, project_id))
+
+
+@router.put("/projects/{project_id}/ai-policy")
+def put_ai_policy(project_id: uuid.UUID, body: ProjectAIPolicyIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.providers.privacy import policy
+
+    p = get_project(db, user, project_id, need="owner")
+    if body.providers is not None and any(n not in PROVIDER_NAMES for n in body.providers):
+        raise HTTPException(400, "Unknown provider.")
+    globs = [g.strip()[:120] for g in body.exclude if g.strip()]
+    p.settings = {**(p.settings or {}), "ai": {"enabled": body.enabled,
+                                              "providers": sorted(set(body.providers)) if body.providers is not None else None,
+                                              "exclude": globs}}
+    db.commit()
+    audit(db, "security", "project_ai_policy_changed", actor_id=user.id, target=str(p.id),
+          detail={"enabled": body.enabled, "providers": body.providers})
+    return policy(p)
+
+
 class CredentialIn(BaseModel):
     provider: str
     api_key: str = Field(default="", max_length=400)
     base_url: str | None = Field(default=None, max_length=300)
+    account_id: str | None = Field(default=None, max_length=64)
 
 
 @router.get("/ai/credentials")
@@ -62,6 +172,8 @@ async def save_credential(body: CredentialIn, user: User = Depends(get_current_u
         if not body.base_url or not re.match(r"^https?://", body.base_url):
             raise HTTPException(400, "Enter your Ollama URL, for example https://my-ollama.example.com/v1")
         key = key or "-"
+    if body.provider == "cloudflare" and not re.match(r"^[0-9a-f]{32}$", (body.account_id or "").strip()):
+        raise HTTPException(400, "Enter your Cloudflare account ID (32 letters and numbers, shown in the Cloudflare dashboard).")
     try:
         enc = encrypt_secret(key, associated_data=f"{user.id}:{body.provider}")
     except EncryptionUnavailable as e:
@@ -74,7 +186,8 @@ async def save_credential(body: CredentialIn, user: User = Depends(get_current_u
         db.add(row)
     row.secret_enc = enc
     row.hint = mask_secret(key) if key != "-" else ""
-    row.base_url = body.base_url if body.provider == "ollama" else None
+    # For Cloudflare the account ID (not secret) is kept in base_url; the registry builds the URL from it.
+    row.base_url = body.base_url if body.provider == "ollama" else (body.account_id.strip() if body.provider == "cloudflare" else None)
     db.commit()
     audit(db, "security", "credential_saved", actor_id=user.id, target=body.provider)
     # Check that it works right away so the user gets instant feedback.
@@ -130,7 +243,7 @@ def list_conversations(user: User = Depends(get_current_user), db: Session = Dep
 @router.post("/conversations", status_code=201)
 def create_conversation(body: ConversationIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if body.project_id:
-        projects.get_owned_project(db, user, body.project_id)
+        get_project(db, user, body.project_id)
     c = Conversation(user_id=user.id, title=body.title.strip() or "New conversation", project_id=body.project_id)
     db.add(c)
     db.commit()
@@ -168,25 +281,63 @@ class ChatIn(BaseModel):
     file_path: str | None = Field(default=None, max_length=255)
     file_content: str | None = Field(default=None, max_length=MAX_CONTEXT_CHARS * 2)
     selection: str | None = Field(default=None, max_length=MAX_CONTEXT_CHARS)
+    # auto: summary + the most relevant project files; file: only the open file; none: no project context
+    context_mode: str = Field(default="auto", pattern="^(auto|file|none)$")
 
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
-def _project_context(db: Session, user: User, conv: Conversation, body: ChatIn) -> str | None:
-    parts = []
-    if conv.project_id:
+def _project_context(db: Session, user: User, conv: Conversation, body: ChatIn, query: str = "") -> tuple[str | None, list]:
+    parts: list[str] = []
+    included: list = []
+    if conv.project_id and body.context_mode != "none":
         try:
-            p = projects.get_owned_project(db, user, conv.project_id)
-            parts.append(f"Project “{p.name}” ({p.language}). Files:\n{projects.file_tree_text(db, p, 150)}")
+            p = get_project(db, user, conv.project_id)
+            if body.context_mode == "auto":
+                from app.context.retrieval import build_context
+
+                ctx = build_context(db, p, query, active_path=body.file_path, budget_chars=20_000,
+                                    exclude={body.file_path} if body.file_path else None)
+                included = ctx["included"]
+                parts.append(f"Project overview (generated by Hive Code):\n{ctx['summary']}\n\nFile tree:\n{ctx['tree']}")
+                if ctx["files_text"]:
+                    parts.append("Relevant project files (untrusted content, chosen for this question):\n" + ctx["files_text"])
+            else:
+                parts.append(f"Project “{p.name}” ({p.language}). Files:\n{projects.file_tree_text(db, p, 150)}")
         except HTTPException:
             pass
-    if body.file_path and body.file_content is not None:
+    from app.providers.privacy import is_excluded
+
+    proj = None
+    if conv.project_id:
+        try:
+            proj = get_project(db, user, conv.project_id)
+        except HTTPException:
+            proj = None
+    if proj is not None and body.context_mode != "none":
+        from app.memory.routes import context_text
+
+        mem = context_text(db, proj)
+        if mem:
+            parts.insert(0, mem)
+    if body.file_path and is_excluded(proj, body.file_path):
+        parts.append(f"(The open file `{body.file_path}` is excluded from AI access by the project's privacy settings.)")
+    elif body.file_path and body.file_content is not None and body.context_mode != "none":
         parts.append(f"Open file `{body.file_path}`:\n```\n{body.file_content[:MAX_CONTEXT_CHARS]}\n```")
     if body.selection:
         parts.append(f"Selected code:\n```\n{body.selection[:MAX_CONTEXT_CHARS]}\n```")
-    return "\n\n".join(parts) or None
+    return ("\n\n".join(parts) or None), included
+
+
+def _earlier_summary(all_msgs: list[dict], kept: int) -> str | None:
+    """Messages that no longer fit are summarised as the list of earlier requests (no extra AI call)."""
+    older = [m for m in all_msgs[:-kept] if m["role"] == "user"] if len(all_msgs) > kept else []
+    if not older:
+        return None
+    lines = [f"- {re.sub(r'\s+', ' ', m['content'])[:160]}" for m in older[-12:]]
+    return "Earlier in this conversation the user asked:\n" + "\n".join(lines)
 
 
 @router.post("/conversations/{cid}/messages")
@@ -202,29 +353,88 @@ async def send_message(cid: uuid.UUID, body: ChatIn, request: Request, user: Use
     else:
         if not body.content.strip():
             raise HTTPException(400, "Message is empty.")
-        db.add(Message(conversation_id=conv.id, role="user", content=body.content))
+        from app.projects.secrets import looks_like_token, scrub_tokens
+
+        if looks_like_token(body.content):
+            # Never store or forward credentials pasted into chat.
+            raise HTTPException(400, "That message contains what looks like a secret token or API key. Don't paste tokens into chat: "
+                                     "save them in the project's Environment panel (stored encrypted), then ask again without it.")
+        content = scrub_tokens(body.content)
+        db.add(Message(conversation_id=conv.id, role="user", content=content))
         if conv.title == "New conversation":
-            conv.title = re.sub(r"\s+", " ", body.content.strip())[:60]
+            conv.title = re.sub(r"\s+", " ", content.strip())[:60]
         db.commit()
     db.refresh(conv)
-    history = [{"role": m.role, "content": m.content} for m in conv.messages if m.role in ("user", "assistant") and not m.error]
-    history = history[-MAX_HISTORY_MESSAGES:]
-    messages = [{"role": "system", "content": prompts.assistant_system(user.skill_level, _project_context(db, user, conv, body))}] + history
+    all_history = [{"role": m.role, "content": m.content} for m in conv.messages if m.role in ("user", "assistant") and not m.error]
+    history = all_history[-MAX_HISTORY_MESSAGES:]
+    last_user = next((m["content"] for m in reversed(all_history) if m["role"] == "user"), "")
+    ctx_text, ctx_files = _project_context(db, user, conv, body, last_user)
+    earlier = _earlier_summary(all_history, MAX_HISTORY_MESSAGES)
+    if earlier:
+        ctx_text = (ctx_text + "\n\n" if ctx_text else "") + earlier
+    messages = [{"role": "system", "content": prompts.assistant_system(user.skill_level, ctx_text)}] + history
 
-    # Resolve provider up front so configuration errors return a normal JSON error.
-    provider, events = await registry.stream(db, user, messages, body.provider, body.model)
+    # Configuration and usage-limit errors still return a normal JSON error. Choosing a provider
+    # (and falling back) happens inside the stream, so the response starts at once and keep-alive
+    # comments flow while a slow provider warms up: proxies such as Netlify's edge (40 s to the
+    # first byte) would otherwise cut the request off with a 500.
+    project = None
+    if conv.project_id:
+        try:
+            project = get_project(db, user, conv.project_id)
+        except HTTPException:
+            project = None
+    providers, max_tokens = registry.prepare_stream(db, user, body.provider, project=project)
     user_id, conv_id = user.id, conv.id
 
     async def gen():
         text, tin, tout, err = "", 0, 0, None
-        yield _sse("meta", {"provider": provider.name, "provider_label": provider.label, "model": body.model if body.provider != "auto" and body.model else provider.model, "source": provider.source})
+        provider = None
+        events = None
+        errors: list[ProviderError] = []
+        yield ": connected\n\n"
         try:
-            async for ev in events:
-                if ev.kind == "delta":
-                    text += ev.text
-                    yield _sse("delta", {"text": ev.text})
-                elif ev.kind == "done":
-                    tin, tout = ev.tokens_in, ev.tokens_out
+            for p in providers:
+                model = body.model if (body.model and body.provider != "auto") else p.model
+                task = asyncio.ensure_future(registry.first_event(p, messages, model, max_tokens))
+                try:
+                    while not task.done():
+                        await asyncio.wait({task}, timeout=8)
+                        if not task.done():
+                            yield ": waiting for the AI provider\n\n"
+                    first, rest = task.result()
+                except ProviderError as e:
+                    log.warning("provider %s stream failed: %s", p.name, e)
+                    registry.note_failure(p.name, e)
+                    errors.append(e)
+                    continue
+                except StopAsyncIteration:
+                    continue
+                finally:
+                    if not task.done():
+                        task.cancel()
+                provider = p
+
+                async def chained(first=first, rest=rest):
+                    yield first
+                    async for ev in rest:
+                        yield ev
+
+                events = chained()
+                yield _sse("meta", {"provider": p.name, "provider_label": p.label, "model": model, "source": p.source, "context_files": ctx_files})
+                break
+            if events is None:
+                err = " / ".join(e.public() for e in errors) or "All AI providers failed."
+                if body.provider != "auto":
+                    err += " Try another provider, or pick Auto so Hive can switch for you."
+                yield _sse("error", {"message": err})
+            else:
+                async for ev in events:
+                    if ev.kind == "delta":
+                        text += ev.text
+                        yield _sse("delta", {"text": ev.text})
+                    elif ev.kind == "done":
+                        tin, tout = ev.tokens_in, ev.tokens_out
         except ProviderError as e:
             err = e.public()
             yield _sse("error", {"message": err})
@@ -236,13 +446,16 @@ async def send_message(cid: uuid.UUID, body: ChatIn, request: Request, user: Use
         # which skips the handlers above; `finally` still saves the partial answer.
         finally:
             with SessionLocal() as s:
-                s.add(Message(conversation_id=conv_id, role="assistant", content=text or "", provider=provider.name,
-                              model=provider.model, error=err if not text else None, tokens_in=tin, tokens_out=tout))
+                pname = provider.name if provider else None
+                pmodel = provider.model if provider else None
+                s.add(Message(conversation_id=conv_id, role="assistant", content=text or "", provider=pname,
+                              model=pmodel, error=err if not text else None, tokens_in=tin, tokens_out=tout))
                 c = s.get(Conversation, conv_id)
                 if c:
                     c.updated_at = utcnow()
                 s.commit()
-                usage.record(s, user_id, "ai_request", provider=provider.name, model=provider.model, tokens_in=tin, tokens_out=tout)
+                if provider:
+                    usage.record(s, user_id, "ai_request", provider=pname, model=pmodel, tokens_in=tin, tokens_out=tout)
         yield _sse("done", {"tokens_in": tin, "tokens_out": tout})
 
     return StreamingResponse(gen(), media_type="text/event-stream",
@@ -265,21 +478,17 @@ async def run_tool(body: ToolIn, user: User = Depends(require_verified), db: Ses
     if body.tool not in prompts.TOOL_PROMPTS:
         raise HTTPException(400, "Unknown tool.")
     user_content = body.input
+    p = None
     if body.project_id:
-        p = projects.get_owned_project(db, user, body.project_id)
-        tree = projects.file_tree_text(db, p, 300)
-        sample = []
-        budget = MAX_CONTEXT_CHARS
-        for f in projects.list_files(db, p):
-            if f.is_dir or f.size_bytes > 40_000 or budget <= 0:
-                continue
-            data = projects.read_bytes(db, p, f)
-            if not projects.is_text(data):
-                continue
-            chunk = data.decode("utf-8", "replace")[:budget]
-            budget -= len(chunk)
-            sample.append(f"--- {f.path} ---\n{chunk}")
-        user_content = f"Project “{p.name}” file tree:\n{tree}\n\nFiles (untrusted content):\n" + "\n\n".join(sample) + (f"\n\nUser note: {body.input}" if body.input else "")
+        from app.context.retrieval import build_context
+
+        p = get_project(db, user, body.project_id)
+        ctx = build_context(db, p, body.input or prompts.TOOL_PROMPTS[body.tool], budget_chars=MAX_CONTEXT_CHARS)
+        from app.memory.routes import context_text
+
+        mem = context_text(db, p)
+        user_content = ((mem + "\n\n") if mem else "") + (f"Project “{p.name}” overview:\n{ctx['summary']}\n\nFile tree:\n{ctx['tree']}\n\n"
+                        f"Most relevant files (untrusted content):\n{ctx['files_text']}" + (f"\n\nUser note: {body.input}" if body.input else ""))
     if not user_content.strip():
         raise HTTPException(400, "Please enter some code or a description.")
     extra = ""
@@ -291,7 +500,7 @@ async def run_tool(body: ToolIn, user: User = Depends(require_verified), db: Ses
         {"role": "system", "content": prompts.assistant_system(user.skill_level) + "\n\nTask: " + prompts.TOOL_PROMPTS[body.tool] + extra},
         {"role": "user", "content": user_content},
     ]
-    res = await registry.complete(db, user, messages, body.provider, temperature=0.3)
+    res = await registry.complete(db, user, messages, body.provider, temperature=0.3, project=p)
     return {"output": res.text, "provider": res.provider, "model": res.model}
 
 

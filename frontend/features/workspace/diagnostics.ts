@@ -69,7 +69,7 @@ export function toMarkers(monaco: MonacoNS, diags: Diagnostic[]): Monaco.editor.
     endLineNumber: d.end_line || d.line,
     endColumn: Math.max((d.end_column || d.column + 1), d.column + 1),
     severity: sev[d.severity] ?? monaco.MarkerSeverity.Warning,
-    message: d.hint ? `${d.message}\n💡 ${d.hint}` : d.message,
+    message: d.hint ? `${d.message}\nHint: ${d.hint}` : d.message,
     source: d.source === "hive-ai" ? "Hive Guard AI" : d.source === "hive" ? "Hive Guard" : d.source,
   }));
 }

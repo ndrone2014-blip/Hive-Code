@@ -14,7 +14,7 @@ export function LandingNavActions() {
   }
   return (
     <div className="flex items-center gap-2">
-      <Link href="/login" className="btn-ghost">
+      <Link href="/login" className="btn-ghost hidden sm:inline-flex">
         Sign in
       </Link>
       <Link href="/register" className="btn-primary">

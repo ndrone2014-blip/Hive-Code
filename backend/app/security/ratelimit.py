@@ -50,7 +50,7 @@ limiter = SlidingWindowLimiter()
 
 
 def client_ip(request: Request) -> str:
-    # Behind a proxy (Render, Vercel) the first X-Forwarded-For hop is the client.
+    # Behind a proxy (Render, the Netlify edge proxy) the first X-Forwarded-For hop is the client.
     fwd = request.headers.get("x-forwarded-for")
     if fwd:
         return fwd.split(",")[0].strip()

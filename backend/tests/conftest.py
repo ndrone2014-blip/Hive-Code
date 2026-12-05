@@ -19,6 +19,7 @@ os.environ.update(
         "OPENROUTER_API_KEY": "",
         "OLLAMA_BASE_URL": "",
         "EXECUTION_RUNNER_URL": "",
+        "GIT_ALLOW_LOCAL_REMOTES": "true",
     }
 )
 

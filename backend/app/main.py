@@ -7,18 +7,35 @@ import traceback
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app.admin.ops import router as admin_ops_router
 from app.admin.routes import router as admin_router
+from app.api.extensions import router as extensions_router
+from app.api.insights import router as insights_router
+from app.api.search import router as search_router
+from app.hub.routes import router as hub_router
+from app.billing.routes import router as plans_router
+from app.memory.routes import router as memory_router
+from app.integrations.routes import router as connectors_router
+from app.deploy.routes import host_middleware_factory
+from app.deploy.routes import router as deploy_router
+from app.git.github import router as github_router
+from app.git.routes import router as git_router
+from app.projects.backup_routes import router as backup_router
+from app.runtime.routes import router as runtime_router
+from app.teams.routes import router as teams_router
 from app.agent.routes import router as agent_router
 from app.api.ai import router as ai_router
 from app.api.dashboard import router as dashboard_router
 from app.api.drive import router as drive_router
 from app.auth.google import router as google_router
 from app.auth.routes import router as auth_router
+from app.auth.twofa import router as twofa_router
 from app.core.config import get_settings
 from app.database import session as dbs
 from app.execution import client as exec_client
@@ -44,6 +61,12 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        # Keep worker threads below the database pool size (see db_worker_threads in config).
+        import anyio.to_thread
+
+        st = get_settings()
+        anyio.to_thread.current_default_thread_limiter().total_tokens = max(
+            4, min(st.db_worker_threads, st.db_pool_size + st.db_max_overflow - 5))
         if get_settings().auto_create_tables:
             import app.models  # noqa: F401
 
@@ -91,20 +114,29 @@ def create_app() -> FastAPI:
         if isinstance(exc, HTTPException):
             raise exc
         log.error("Unhandled error on %s %s\n%s", request.method, request.url.path, traceback.format_exc())
-        try:
+        def _record() -> None:
             from app.services.events import audit
 
             with dbs.SessionLocal() as db:
                 audit(db, "error", type(exc).__name__, target=f"{request.method} {request.url.path}"[:200],
                       detail={"message": str(exc)[:300]})
+
+        # Off the event loop: a blocking database call here would freeze every request when the
+        # connection pool is busy (which is often exactly when errors happen).
+        try:
+            await run_in_threadpool(_record)
         except Exception:
             pass
         # Never leak internals to the client.
         return JSONResponse({"detail": "Something went wrong on our side. It has been logged."}, status_code=500)
 
-    for r in (auth_router, google_router, projects_router, ai_router, agent_router, exec_router,
-              dashboard_router, drive_router, admin_router):
+    for r in (auth_router, twofa_router, google_router, projects_router, ai_router, agent_router, exec_router,
+              dashboard_router, drive_router, admin_router, admin_ops_router, insights_router, runtime_router,
+              git_router, github_router, backup_router, teams_router, deploy_router, search_router, extensions_router, hub_router, connectors_router, plans_router, memory_router):
         app.include_router(r)
+
+    # Deployed sites on their own hosts ({slug}.DEPLOY_BASE_DOMAIN and verified custom domains).
+    app.middleware("http")(host_middleware_factory())
 
     @app.get("/api/health")
     def health():

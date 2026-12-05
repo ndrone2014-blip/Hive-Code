@@ -7,7 +7,7 @@ import { ArrowUp, Bot, FileCode2, RefreshCw, Square, User as UserIcon } from "lu
 import { ApiError, get, stream } from "@/lib/api";
 import type { ChatMessage, ProviderInfo } from "@/lib/types";
 import { Markdown } from "@/components/Markdown";
-import { ErrorBox } from "@/components/ui";
+import { ErrorBox, HexIcon } from "@/components/ui";
 
 export function useProviders() {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -62,6 +62,7 @@ export function ChatPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<string | null>(null);
+  const [ctxFiles, setCtxFiles] = useState<string[]>([]);
   const [useFile, setUseFile] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
   const createdHere = useRef<string | null>(null); // conversation created by this panel mid-send
@@ -120,7 +121,7 @@ export function ChatPanel({
           `/conversations/${cid}/messages`,
           { content, provider, regenerate, ...(ctx || {}) },
           {
-            onMeta: (d) => setMeta(`${d.provider_label} · ${d.model}${d.source === "user" ? " · your key" : ""}`),
+            onMeta: (d) => { setMeta(`${d.provider_label} · ${d.model}${d.source === "user" ? " · your key" : ""}`); setCtxFiles(d.context_files || []); },
             onDelta: (t) =>
               setMessages((m) => {
                 const copy = m.slice();
@@ -161,20 +162,20 @@ export function ChatPanel({
     <div className="flex h-full min-h-0 flex-col">
       <div className={clsx("flex-1 overflow-y-auto", compact ? "px-3 py-3" : "px-2 py-4 md:px-6")}>
         {noProviders && (
-          <div className="mb-4 rounded-lg border border-warn/30 bg-warn/10 p-3 text-sm text-warn">
+          <div className="mb-4 rounded-lg border border-accent/30 bg-accent/[0.06] p-3 text-[13px] text-accent2">
             No AI provider is set up yet. Add a free Gemini, Groq or OpenRouter key in{" "}
-            <Link href="/settings#providers" className="underline">Settings → AI Providers</Link>.
+            <Link href="/ai-providers" className="underline">AI Providers</Link>.
           </div>
         )}
         {messages.length === 0 && (
           <div className="mx-auto max-w-xl py-8 text-center">
-            <Bot className="mx-auto h-9 w-9 text-accent" />
+            <HexIcon icon={Bot} size={44} className="mx-auto" />
             <p className="mt-3 font-medium">Ask Hive anything about code</p>
             <p className="mt-1 text-sm text-mute">Generate, explain, debug or refactor in any language.</p>
             {!compact && (
               <div className="mt-6 grid gap-2 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s} className="card p-3 text-left text-sm text-mute hover:border-accent/40 hover:text-ink" onClick={() => run(s)}>
+                  <button key={s} className="card card-hover flex flex-col justify-start p-3 text-left text-[13px] text-mute hover:text-ink" onClick={() => run(s)}>
                     {s}
                   </button>
                 ))}
@@ -185,7 +186,7 @@ export function ChatPanel({
         <div className="mx-auto max-w-3xl space-y-5">
           {messages.map((m, i) => (
             <div key={m.id} className="flex gap-3">
-              <div className={clsx("mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full", m.role === "user" ? "bg-card2" : "bg-accent/15")}>
+              <div className={clsx("hex mt-0.5 flex h-[30px] w-7 shrink-0 items-center justify-center", m.role === "user" ? "bg-card2" : "bg-accent/15")}>
                 {m.role === "user" ? <UserIcon className="h-3.5 w-3.5 text-mute" /> : <Bot className="h-3.5 w-3.5 text-accent" />}
               </div>
               <div className="min-w-0 flex-1">
@@ -211,7 +212,7 @@ export function ChatPanel({
       <div className={clsx("border-t border-line", compact ? "p-2" : "p-3 md:px-6")}>
         <div className="mx-auto max-w-3xl">
           <ErrorBox message={error} className="mb-2" />
-          <form onSubmit={send} className="card flex flex-col gap-2 p-2 focus-within:border-accent/60">
+          <form onSubmit={send} className="card flex flex-col gap-2 p-2 transition-[border-color,box-shadow] focus-within:border-accent/60 focus-within:ring-3 focus-within:ring-accent/10">
             <textarea
               className="max-h-48 min-h-[44px] w-full resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-mute/70"
               placeholder="Ask Hive to write, explain or fix code…  (Enter to send, Shift+Enter for a new line)"
@@ -237,6 +238,11 @@ export function ChatPanel({
                   </label>
                 )}
                 {meta && !compact && <span className="hidden text-[11px] text-mute md:inline">{meta}</span>}
+                {ctxFiles.length > 0 && (
+                  <span className="chip" title={`Files the AI read for the last answer (only the relevant ones are sent):\n${ctxFiles.join("\n")}`}>
+                    <FileCode2 className="h-3 w-3" /> {ctxFiles.length} file{ctxFiles.length > 1 ? "s" : ""} in context
+                  </span>
+                )}
               </div>
               <div className="flex gap-1.5">
                 {!busy && messages.some((m) => m.role === "assistant") && (

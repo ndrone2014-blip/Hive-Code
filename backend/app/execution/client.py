@@ -54,12 +54,16 @@ async def run(
     on_output: Callable[[str, str], None] | None = None,
     timeout: int | None = None,
     stdin: str = "",
+    run_id: str | None = None,
+    env: dict[str, str] | None = None,
 ) -> dict:
     if not available():
         raise HTTPException(503, UNAVAILABLE)
     s = get_settings()
     timeout = min(timeout or s.execution_timeout_seconds, 120)
-    payload = {"files": _bundle(db, project), "argv": argv, "timeout": timeout, "stdin": stdin}
+    payload = {"files": _bundle(db, project), "argv": argv, "timeout": timeout, "stdin": stdin, "env": env or {}}
+    if run_id:
+        payload["id"] = run_id
     started = time.monotonic()
     result: dict = {"exit_code": None, "stdout": "", "stderr": "", "timed_out": False}
     try:
@@ -90,3 +94,44 @@ async def run(
         raise HTTPException(503, "The sandbox runner is unreachable right now. Try again, or run in the browser.")
     result["duration_ms"] = int((time.monotonic() - started) * 1000)
     return result
+
+
+def _headers() -> dict:
+    return {"Authorization": f"Bearer {get_settings().execution_runner_token}"}
+
+
+def _url(path: str) -> str:
+    return get_settings().execution_runner_url.rstrip("/") + path
+
+
+async def stop(run_id: str) -> None:
+    if not available():
+        return
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            await c.post(_url(f"/stop/{run_id}"), headers=_headers())
+    except httpx.HTTPError:
+        pass
+
+
+async def runner_call(method: str, path: str, json_body: dict | None = None, timeout: float = 60, **params) -> dict:
+    """JSON call to the runner's job API, with friendly errors."""
+    if not available():
+        raise HTTPException(503, UNAVAILABLE)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as c:
+            r = await c.request(method, _url(path), headers=_headers(), json=json_body, params=params or None)
+    except httpx.HTTPError as e:
+        log.error("runner unreachable: %s", e)
+        raise HTTPException(503, "The execution runner is unreachable right now.")
+    if r.status_code >= 400:
+        try:
+            detail = r.json().get("detail")
+        except ValueError:
+            detail = r.text[:200]
+        raise HTTPException(502 if r.status_code >= 500 else r.status_code, f"Runner: {detail}")
+    return r.json()
+
+
+def bundle(db: Session, project: Project) -> list[dict]:
+    return _bundle(db, project)

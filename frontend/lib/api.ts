@@ -56,7 +56,7 @@ export async function upload<T>(path: string, file: File): Promise<T> {
 }
 
 export type StreamHandlers = {
-  onMeta?: (d: { provider: string; provider_label: string; model: string; source: string }) => void;
+  onMeta?: (d: { provider: string; provider_label: string; model: string; source: string; context_files?: string[] }) => void;
   onDelta: (text: string) => void;
   onError?: (message: string) => void;
   onDone?: (d: { tokens_in: number; tokens_out: number }) => void;

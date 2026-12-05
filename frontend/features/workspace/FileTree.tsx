@@ -64,8 +64,8 @@ export function FileTree({
         <div key={n.path}>
           <div
             className={clsx(
-              "group flex cursor-pointer items-center gap-1 rounded py-[3px] pr-1 text-[13px]",
-              active === n.path ? "bg-accent/15 text-ink" : "text-mute hover:bg-card2 hover:text-ink",
+              "group relative flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[5px] pr-1 text-[13px] transition-colors duration-100",
+              active === n.path ? "bg-card2 text-ink before:absolute before:inset-y-1 before:left-0 before:w-[2px] before:rounded-full before:bg-accent" : "text-mute hover:bg-card hover:text-ink",
             )}
             style={{ paddingLeft: 6 + depth * 12 }}
             role="treeitem"
@@ -85,16 +85,16 @@ export function FileTree({
             {n.isDir ? (
               <>
                 {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
-                {open ? <FolderOpen className="h-3.5 w-3.5 shrink-0 text-accent2" /> : <Folder className="h-3.5 w-3.5 shrink-0 text-accent2" />}
+                {open ? <FolderOpen className="h-3.5 w-3.5 shrink-0 text-accent/80" strokeWidth={1.75} /> : <Folder className="h-3.5 w-3.5 shrink-0 text-accent/80" strokeWidth={1.75} />}
               </>
             ) : (
               <>
                 <span className="w-3.5 shrink-0" />
-                {CODE_EXT.test(n.name) ? <FileCode2 className="h-3.5 w-3.5 shrink-0 text-accent/80" /> : <File className="h-3.5 w-3.5 shrink-0" />}
+                {CODE_EXT.test(n.name) ? <FileCode2 className="h-3.5 w-3.5 shrink-0 text-faint group-hover:text-mute" strokeWidth={1.75} /> : <File className="h-3.5 w-3.5 shrink-0 text-faint" strokeWidth={1.75} />}
               </>
             )}
             <span className="min-w-0 flex-1 truncate">{n.name}</span>
-            {dirty.has(n.path) && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" aria-label="unsaved changes" />}
+            {dirty.has(n.path) && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-label="unsaved changes" />}
             <span className="hidden shrink-0 gap-0.5 group-hover:flex">
               {n.isDir && (
                 <>

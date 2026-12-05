@@ -23,6 +23,9 @@ DEFAULT_LIMITS: dict[str, int] = {
     "max_projects": 50,
     "max_response_tokens": 4096,
     "agent_max_steps": 8,
+    "max_running_jobs": 2,
+    "max_snapshots": 20,
+    "max_deployments": 10,
 }
 
 

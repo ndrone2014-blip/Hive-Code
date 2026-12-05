@@ -175,3 +175,61 @@ optional `"stdin": "lines for input()"` and `"kind": "run" | "test"`. Returns
 `{run_id, argv, exit_code, stdout, stderr, timed_out, duration_ms}`. `503` when no runner is configured
 (`GET /api/execution/status` tells the frontend which mode to offer).
 
+
+## v2 endpoints
+
+All of these use the same cookie + CSRF rules. `{id}` is a project id. Project routes need the
+viewer role to read and editor to change, unless noted. Interactive docs at `/docs` in
+development list every body and response field.
+
+### Sharing and teams
+- `GET|POST /api/projects/{id}/shares`, `DELETE /api/projects/{id}/shares/{share_id}` (owner; a member may remove their own share to leave). Body: `{email | team_id, role: "viewer"|"editor"}`.
+- `GET|POST /api/teams`, `PATCH|DELETE /api/teams/{team_id}`.
+- `POST /api/teams/{team_id}/invites` → `{token, link}`, `DELETE …/invites/{invite_id}`, `POST /api/teams/invites/accept {token}`.
+- `PATCH|DELETE /api/teams/{team_id}/members/{user_id}`.
+
+### Projects (additions)
+- `GET /api/projects?scope=all|mine|shared&archived=&q=&folder=&tag=&favorite=&sort=updated|created|name|opened|size`, `GET /api/projects/meta/folders`.
+- `POST /api/projects/{id}/opened`, `POST /api/projects/{id}/duplicate`.
+- `GET /api/projects/{id}/overview`.
+
+### Git and GitHub
+- `GET /api/projects/{id}/git/status | log | diff?path=&staged= | show/{sha} | compare?a=&b= | file?path=&ref= | branches`.
+- `POST /api/projects/{id}/git/init | stage | unstage | discard | commit | branches | checkout | merge | merge/abort | revert | fetch`, `DELETE …/git/branches/{name}`.
+- `PUT /api/projects/{id}/git/remote`, `POST …/git/push` and `…/git/pull` (both need `confirm: true`).
+- `POST /api/projects/import/git {url, name?}`.
+- `GET /api/integrations/github/status | connect | callback | repos`, `DELETE /api/integrations/github`. The token never leaves the server.
+
+### Runs, tests, history
+- `POST /api/projects/{id}/execute/{run_id}/stop`, `POST|GET /api/projects/{id}/runs` (run history with parsed test counts), `POST /api/projects/{id}/analyze-output`.
+- `GET|POST /api/projects/{id}/snapshots`, `POST …/snapshots/{sid}/restore`, `GET …/snapshots/{sid}/download | diff`, `DELETE …/snapshots/{sid}` (owner).
+- `GET /api/projects/{id}/deleted`, `POST …/deleted/{change_id}/restore`.
+
+### Insights and search
+- `GET /api/projects/{id}/index | index/status | symbols?path= | context?q= | architecture | endpoints | health | database | database/sqlite?path=`, `POST …/index/refresh`.
+- `POST /api/projects/{id}/database/sqlite/query` (read-only SQL), `POST …/architecture/ask`.
+- `POST /api/projects/{id}/review`, `GET …/reviews`, `POST …/reviews/{review_id}/findings/{finding_id}`.
+- `GET /api/search?q=&types=files,content,symbols,conversations,history,docs&regex=&project_id=&language=&limit=`: only projects you can see.
+
+### Agent (additions)
+- `POST /api/agent/runs` accepts `mode`: `ask | plan | agent | debug | architect | review`.
+- `POST /api/agent/runs/{id}/pause | resume | retry`.
+
+### Environment, bots and previews
+- `GET /api/projects/{id}/env` (names and masked hints only), `PUT …/env {name, value}`, `DELETE …/env/{name}`. `503` without `ENCRYPTION_KEY`.
+- `GET /api/projects/{id}/runtime/{bot|preview}` → detected spec + latest job.
+- `POST /api/projects/{id}/runtime/{kind}/{start|stop|restart}`, `GET …/logs` (masked), `GET …/stats`.
+- `/api/preview/{job_id}/{token}/{path}`: token-protected proxy to a preview server.
+- `POST /api/projects/{id}/bot-assistant {message, confirm?}` → `{intent, reply, needs_confirm?, logs?, explanation?, job}`.
+
+### Deploys and domains
+- `GET /api/projects/{id}/deploy` (site, deployments, domains), `POST /api/projects/{id}/deploy {confirm: true}` (owner; `428` without confirm; runs `settings.build_command` on the runner first when one is set).
+- `GET /api/projects/{id}/deployments/{dep_id}`, `POST …/deployments/{dep_id}/promote {confirm: true}` (rollback), `POST /api/projects/{id}/deploy/unpublish {confirm: true}`.
+- `GET /api/deployments`: all your sites.
+- `POST /api/projects/{id}/domains {hostname, confirm: true}` → DNS records to add, `POST …/domains/{did}/verify`, `DELETE …/domains/{did}`.
+- `GET /api/domains/tls-allowed?domain=`: Caddy on-demand TLS check (no auth).
+- `GET /sites/{slug}/{path}`: published files.
+
+### Extensions and admin
+- `GET /api/extensions`, `PUT /api/extensions/{ext_id} {enabled}`.
+- `GET /api/admin/ops` (admin): runner, providers, jobs, deploys, recent errors. No user source code.

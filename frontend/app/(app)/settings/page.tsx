@@ -3,20 +3,15 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Cloud, ExternalLink, KeyRound, Laptop, RotateCcw, Trash2 } from "lucide-react";
-import { del, get, patch, post } from "@/lib/api";
+import { AtSign, BellRing, CheckCircle2, Cloud, ExternalLink, Laptop, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
+import { del, get, patch, post, put } from "@/lib/api";
+import QRCode from "qrcode";
 import { useAuth } from "@/lib/auth";
 import { bytes, timeAgo } from "@/lib/format";
-import type { ProviderInfo, User } from "@/lib/types";
+import type { User } from "@/lib/types";
 import { PageHeader } from "@/components/AppShell";
 import { ErrorBox, NoticeBox, Spinner, useDialogs } from "@/components/ui";
 
-const KEY_LINKS: Record<string, { url: string; hint: string }> = {
-  gemini: { url: "https://aistudio.google.com/apikey", hint: "Free key from Google AI Studio" },
-  groq: { url: "https://console.groq.com/keys", hint: "Free key from the Groq console" },
-  openrouter: { url: "https://openrouter.ai/keys", hint: "Free models available with a free account" },
-  ollama: { url: "https://ollama.com/download", hint: "Your own Ollama server URL (must be reachable from the Hive server)" },
-};
 
 function Section({ id, title, children, desc }: { id?: string; title: string; desc?: string; children: React.ReactNode }) {
   return (
@@ -60,6 +55,8 @@ function Profile() {
           <button className="btn-primary">Save</button>
         </form>
       </Section>
+
+      <Username />
 
       <Section title="Skill level" desc="Hive explains things at this level everywhere (chat, tools, quick fixes, Hive Guard).">
         <div className="flex flex-wrap items-center gap-2">
@@ -107,93 +104,9 @@ function Profile() {
 }
 
 function Providers() {
-  const { toast } = useDialogs();
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [creds, setCreds] = useState<{ provider: string; hint: string; base_url: string | null }[]>([]);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [key, setKey] = useState("");
-  const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => {
-    get<{ providers: ProviderInfo[] }>("/ai/providers").then((r) => setProviders(r.providers)).catch(() => undefined);
-    get<typeof creds>("/ai/credentials").then(setCreds).catch(() => undefined);
-  }, []);
-  useEffect(() => load(), [load]);
-
-  async function save(name: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await post<{ health: { ok: boolean; message?: string } }>("/ai/credentials", { provider: name, api_key: key, base_url: name === "ollama" ? url : null });
-      setEditing(null);
-      setKey("");
-      load();
-      toast(r.health.ok ? "Key saved and working ✓" : `Key saved, but the check failed: ${r.health.message || "unknown error"}`, r.health.ok ? "ok" : "bad");
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <Section id="providers" title="AI providers" desc="Automatic mode uses the first available provider and falls back to the next. Your own keys are encrypted and never shown again.">
-      <div className="space-y-2">
-        {providers.map((p) => {
-          const cred = creds.find((c) => c.provider === p.name);
-          return (
-            <div key={p.name} className="rounded-lg border border-line bg-bg2 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    {p.label}
-                    {p.configured ? (
-                      <span className="chip !text-ok">{p.source === "user" ? "your key" : "provided by site"}</span>
-                    ) : (
-                      <span className="chip">not set up</span>
-                    )}
-                  </div>
-                  <div className="mt-0.5 text-xs text-mute">
-                    Model: {p.model} · {cred ? `Key ${cred.hint || cred.base_url}` : KEY_LINKS[p.name].hint}
-                  </div>
-                </div>
-                <div className="flex gap-1.5">
-                  <a className="btn-ghost btn-sm" href={KEY_LINKS[p.name].url} target="_blank" rel="noopener noreferrer">
-                    Get key <ExternalLink className="h-3 w-3" />
-                  </a>
-                  <button className="btn-secondary btn-sm" onClick={() => { setEditing(editing === p.name ? null : p.name); setError(null); }}>
-                    <KeyRound className="h-3.5 w-3.5" /> {cred ? "Replace" : "Add key"}
-                  </button>
-                  {cred && (
-                    <button className="btn-ghost btn-sm" aria-label={`Remove ${p.label} key`} onClick={async () => { await del(`/ai/credentials/${p.name}`); load(); toast("Key removed"); }}>
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-              {editing === p.name && (
-                <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); save(p.name); }}>
-                  {p.name === "ollama" && (
-                    <input className="input min-w-60 flex-1" placeholder="https://your-ollama-host/v1" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Ollama URL" />
-                  )}
-                  <input
-                    className="input min-w-60 flex-1 font-mono"
-                    type="password"
-                    autoComplete="off"
-                    placeholder={p.name === "ollama" ? "API key (optional)" : "Paste your API key"}
-                    value={key}
-                    onChange={(e) => setKey(e.target.value)}
-                    aria-label={`${p.label} API key`}
-                  />
-                  <button className="btn-primary" disabled={busy}>{busy && <Spinner />} Save & test</button>
-                </form>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <ErrorBox message={error} className="mt-3" />
+    <Section id="providers" title="AI providers" desc="Keys, priority order, preferred models and tests now live on their own page.">
+      <Link className="btn-secondary" href="/ai-providers">Open AI Providers</Link>
     </Section>
   );
 }
@@ -256,6 +169,171 @@ function Drive() {
   );
 }
 
+function GitHub() {
+  const { toast, confirm } = useDialogs();
+  const params = useSearchParams();
+  const flag = params.get("github");
+  const [st, setSt] = useState<{ configured: boolean; connected: boolean; login: string | null; scopes: string } | null>(null);
+  const load = useCallback(() => { get<typeof st>("/integrations/github/status").then(setSt).catch(() => undefined); }, []);
+  useEffect(load, [load]);
+  useEffect(() => { if (flag === "connected") toast("GitHub connected"); }, [flag, toast]);
+  if (!st) return null;
+  return (
+    <Section id="github" title="GitHub" desc="Import private repositories and push or pull from the Git panel. Your GitHub token is encrypted on the server and never sent to your browser, the AI, or logs.">
+      {flag && flag !== "connected" && (
+        <ErrorBox className="mb-3" message={flag === "other_account" ? "That GitHub account is linked to a different Hive Code user." : flag === "denied" ? "GitHub access wasn't granted." : "Connecting GitHub didn't finish. Please try again."} />
+      )}
+      {!st.configured ? (
+        <NoticeBox>The GitHub integration isn&apos;t set up on this server yet (the admin needs to add a GitHub OAuth app; see the setup guide). Public repositories can still be imported by URL.</NoticeBox>
+      ) : st.connected ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="chip !text-ok"><CheckCircle2 className="h-3 w-3" /> Connected{st.login ? ` as @${st.login}` : ""}</span>
+          {st.scopes && <span className="chip">scopes: {st.scopes}</span>}
+          <a className="btn-secondary btn-sm" href="/api/integrations/github/connect">Reconnect</a>
+          <button className="btn-ghost btn-sm" onClick={async () => {
+            if (!(await confirm({ title: "Disconnect GitHub?", message: "Hive deletes its copy of your token. Push and pull to private repositories stop working until you reconnect.", confirmLabel: "Disconnect", danger: true }))) return;
+            await del("/integrations/github"); load(); toast("GitHub disconnected");
+          }}>Disconnect</button>
+        </div>
+      ) : (
+        <a className="btn-primary" href="/api/integrations/github/connect"><ExternalLink className="h-4 w-4" /> Connect GitHub</a>
+      )}
+    </Section>
+  );
+}
+
+function Username() {
+  const { user, setUser } = useAuth();
+  const { toast } = useDialogs();
+  const [value, setValue] = useState(user?.username || "");
+  const [check, setCheck] = useState<{ available: boolean; message: string } | null>(null);
+  useEffect(() => {
+    const v = value.trim().toLowerCase();
+    if (!v || v === user?.username) { setCheck(null); return; }
+    const t = setTimeout(() => { get<{ available: boolean; message: string }>(`/auth/username-available?u=${encodeURIComponent(v)}`).then(setCheck).catch(() => undefined); }, 350);
+    return () => clearTimeout(t);
+  }, [value, user?.username]);
+  return (
+    <Section title="Username" desc="Your public handle on Hive Code, shown on shared projects and teams.">
+      <form className="flex flex-wrap items-start gap-3" onSubmit={async (e) => {
+        e.preventDefault();
+        try { const r = await put<{ user: User }>("/auth/username", { username: value }); setUser(r.user); toast("Username saved"); }
+        catch (err) { toast((err as Error).message, "bad"); }
+      }}>
+        <div className="min-w-60 flex-1">
+          <div className="relative">
+            <AtSign className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+            <input className="input !pl-8 font-mono" value={value} onChange={(e) => setValue(e.target.value)} maxLength={30} placeholder="your-handle" aria-label="Username" />
+          </div>
+          {check && <p className={`mt-1.5 text-xs ${check.available ? "text-ok" : "text-[#f08a82]"}`}>{check.message}</p>}
+        </div>
+        <button className="btn-primary" disabled={!value.trim() || (check !== null && !check.available)}>Save</button>
+      </form>
+    </Section>
+  );
+}
+
+function TwoFactor() {
+  const { user, refresh } = useAuth();
+  const { toast } = useDialogs();
+  const [password, setPassword] = useState("");
+  const [setup, setSetup] = useState<{ secret: string; otpauth_uri: string; qr: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!user) return null;
+
+  async function start() {
+    setError(null);
+    try {
+      const r = await post<{ secret: string; otpauth_uri: string }>("/auth/2fa/setup", { password });
+      // The QR code is drawn here in the browser; the secret is never sent to another service.
+      setSetup({ ...r, qr: await QRCode.toDataURL(r.otpauth_uri, { margin: 1, width: 180, color: { dark: "#111111", light: "#F7F6F2" } }) });
+    } catch (e) { setError((e as Error).message); }
+  }
+  async function enable() {
+    setError(null);
+    try {
+      const r = await post<{ recovery_codes: string[] }>("/auth/2fa/enable", { code });
+      setCodes(r.recovery_codes); setSetup(null); setCode(""); setPassword(""); refresh(); toast("Two-factor sign-in is on");
+    } catch (e) { setError((e as Error).message); }
+  }
+  async function disable() {
+    setError(null);
+    try { await post("/auth/2fa/disable", { code, password }); setCode(""); setPassword(""); setCodes(null); refresh(); toast("Two-factor sign-in is off"); }
+    catch (e) { setError((e as Error).message); }
+  }
+
+  return (
+    <Section id="two-factor" title="Two-factor sign-in" desc="After your password (or Google), also ask for a code from an authenticator app such as Google Authenticator, Microsoft Authenticator or 1Password.">
+      {codes && (
+        <NoticeBox tone="warn" className="mb-4">
+          <b>Save these recovery codes now.</b> Each one signs you in once if you lose your phone. They won&apos;t be shown again.
+          <div className="mt-2 grid grid-cols-2 gap-1 font-mono text-[13px] sm:grid-cols-5">{codes.map((c) => <span key={c}>{c}</span>)}</div>
+        </NoticeBox>
+      )}
+      {user.totp_enabled ? (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 text-sm text-ok"><ShieldCheck className="h-4 w-4" /> On. You&apos;ll be asked for a code each time you sign in.</div>
+          <div className="flex flex-wrap items-end gap-3">
+            {user.has_password && <input type="password" className="input max-w-56" placeholder="Current password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Current password" />}
+            <input className="input max-w-44 font-mono" placeholder="Code or recovery code" value={code} onChange={(e) => setCode(e.target.value)} aria-label="Authentication code" />
+            <button className="btn-danger" onClick={disable} disabled={code.length < 6}>Turn off</button>
+          </div>
+        </div>
+      ) : setup ? (
+        <div className="flex flex-wrap gap-5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={setup.qr} alt="QR code to add Hive Code to your authenticator app" className="h-[180px] w-[180px] rounded-md" />
+          <div className="min-w-64 flex-1 space-y-3 text-sm">
+            <p className="text-mute">1. Scan the code with your authenticator app, or type this key: <code className="font-mono text-ink break-all">{setup.secret}</code></p>
+            <p className="text-mute">2. Enter the 6-digit code it shows:</p>
+            <div className="flex gap-2">
+              <input className="input max-w-40 text-center font-mono tracking-[0.25em]" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} aria-label="Code from your app" />
+              <button className="btn-primary" onClick={enable} disabled={code.length !== 6}>Turn on</button>
+              <button className="btn-ghost" onClick={() => { setSetup(null); setCode(""); }}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-end gap-3">
+          {user.has_password && <input type="password" className="input max-w-64" placeholder="Current password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Current password" />}
+          <button className="btn-primary" onClick={start}><ShieldCheck className="h-4 w-4" /> Set up two-factor sign-in</button>
+        </div>
+      )}
+      <ErrorBox message={error} className="mt-3" />
+    </Section>
+  );
+}
+
+function Notifications() {
+  const { toast } = useDialogs();
+  const [groups, setGroups] = useState<{ id: string; label: string; enabled: boolean }[]>([]);
+  const [note, setNote] = useState("");
+  useEffect(() => { get<{ groups: typeof groups; always_on: string }>("/notifications/preferences").then((r) => { setGroups(r.groups); setNote(r.always_on); }).catch(() => undefined); }, []);
+  async function toggle(id: string, enabled: boolean) {
+    try {
+      const r = await put<{ groups: typeof groups }>("/notifications/preferences", { [id]: enabled });
+      setGroups(r.groups);
+    } catch (e) { toast((e as Error).message, "bad"); }
+  }
+  return (
+    <Section id="notifications" title="Notifications" desc="Choose what shows up in your notification bell.">
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {groups.map((g) => (
+          <li key={g.id}>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-line bg-bg2 px-3 py-2.5 text-sm">
+              <span className="flex items-center gap-2"><BellRing className="h-3.5 w-3.5 text-mute" />{g.label}</span>
+              <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={g.enabled} onChange={(e) => toggle(g.id, e.target.checked)} />
+            </label>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-faint">{note}</p>
+    </Section>
+  );
+}
+
 function Security() {
   const { user, logout } = useAuth();
   const { toast, confirm } = useDialogs();
@@ -313,12 +391,15 @@ function Security() {
 export default function SettingsPage() {
   return (
     <div>
-      <PageHeader title="Settings" subtitle="Your profile, AI providers, editor, Google Drive and security." />
+      <PageHeader title="Settings" subtitle="Your profile, username, editor, notifications, Google Drive, two-factor sign-in and security." />
       <div className="space-y-5">
         <Suspense>
           <Profile />
           <Providers />
           <Drive />
+          <GitHub />
+          <Notifications />
+          <TwoFactor />
           <Security />
         </Suspense>
       </div>

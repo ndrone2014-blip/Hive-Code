@@ -64,7 +64,29 @@ TOOL_PROMPTS: dict[str, str] = {
     "the most likely cause, and exactly how to fix it, with corrected code if possible.",
     "convert": "Convert the code to the target language the user names, keeping behaviour identical and using idiomatic style. "
     "Note any behaviour that cannot be translated exactly.",
+    "sql": "Write the SQL query the user describes for the schema provided. Return the query in a ```sql block, then explain "
+    "each clause briefly. Use only tables and columns that exist in the schema; say so if something is missing.",
+    "explain_sql": "Explain this SQL query step by step: what it returns, how each clause works, and any performance or "
+    "correctness risks (missing indexes, N+1 patterns, injection if it is built from strings).",
 }
+
+REVIEW_PROMPT = """You are Hive Review, a senior code reviewer. Review the files below for: bugs, security, performance,
+maintainability, duplicated code, naming consistency, error handling, dependency usage and architecture.
+Report only concrete, actionable findings that you can point to in the code. Respond with JSON only:
+{"summary":"<2-3 sentence overall assessment>",
+ "findings":[{"severity":"critical"|"high"|"medium"|"low"|"info",
+   "category":"bug"|"security"|"performance"|"maintainability"|"duplication"|"naming"|"error-handling"|"dependencies"|"architecture",
+   "file":"<path exactly as given>","line":<1-based line>,"title":"<short title>",
+   "explanation":"<what is wrong and why it matters>","suggestion":"<how to fix it>",
+   "confidence":<0.0-1.0>,
+   "fix":{"find":"<exact text copied from the file, unique>","replace":"<replacement>"} or null}]}
+Include "fix" only for small, safe, local changes. At most 25 findings, most important first."""
+
+ARCHITECT_PROMPT = """You are Hive Architect. You are given facts that Hive Code extracted from the user's real project
+(file tree, frameworks, entry points, import graph, API endpoints, data models). Answer the user's architecture question.
+Ground every statement about the existing project in those facts; when you recommend something new, label it as a
+recommendation. When a diagram helps, include Mermaid in a ```mermaid block: diagrams of the EXISTING project must only
+use components that appear in the facts. Structure: Summary, What exists, Problems/risks, Recommendations (prioritised)."""
 
 
 GUARD_PROMPT = """You are Hive Guard, a static analyzer that predicts whether code will fail.

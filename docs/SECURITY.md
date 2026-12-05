@@ -55,6 +55,30 @@ public issue. Include steps to reproduce.
   metacharacters, inline code flags (`-c`, `-e`) and package installs are rejected.
 - The HTML preview runs in a sandboxed iframe without same-origin access.
 
+**Sharing, Git, deploys and bots (v2)**
+- Project roles are owner > editor > viewer (direct shares or team shares). Every project route
+  checks the role on the server; viewers get read-only answers even if the UI is bypassed, and
+  projects you can't see still return 404.
+- Read-only agent modes (ask, plan, architect, review) can't change files. The agent has no push,
+  deploy, domain or secret tools.
+- Project environment variables are AES-256-GCM encrypted, never returned to the browser after
+  saving (only a short masked hint), never put in AI context, and replaced with `••••••` in logs.
+  Messages that look like a token are refused in the AI chat and the bot assistant.
+- GitHub tokens stay on the server, encrypted; Git runs with hooks disabled, no global config,
+  https-only remotes, and credentials passed through environment variables, never stored in the
+  repository. Push, pull, production deploy, rollback, unpublish and domain changes require an
+  explicit confirmation from the user (`confirm: true`, checked by the server).
+- Bots and preview servers run on the runner, not the API server, as non-root containers with a
+  read-only root, dropped capabilities and CPU/memory/PID limits, on the `hive-jobs` network with
+  inter-container traffic off. They get only the project's own environment, never platform
+  credentials. Add the host firewall rules in BOT_RUNTIME_ARCHITECTURE.md.
+- Previews are reached only through a random per-job token. Deployed sites under `/sites/` are
+  served with a CSP `sandbox` so they get an opaque origin and can't use the app's cookies.
+- A custom domain is reported as verified only after its TXT ownership record and its routing
+  record both check out; Caddy's on-demand TLS asks the backend before issuing a certificate.
+- Extensions are trusted built-in code shipped with the app; no third-party extension code runs.
+- Admin screens show counts, health and metadata; they don't open users' source files.
+
 **Abuse limits**
 - Per-user daily/monthly limits for AI requests, completions, agent runs, execution time and
   storage (editable in Admin → Limits). Admin actions and security events are audit-logged.
@@ -72,6 +96,8 @@ public issue. Include steps to reproduce.
 - [ ] SMTP uses an app password, not your main Google password.
 - [ ] If the execution runner is enabled: on its own machine, not reachable from the internet,
       strong `RUNNER_TOKEN`, `scripts/test-sandbox.sh` passes there.
+- [ ] If you host bots/previews: the `hive-jobs` firewall rules are in place on the runner host.
+- [ ] If custom domains are on: Caddy's `ask` points at `/api/domains/tls-allowed`.
 - [ ] `.env` files are not in git (`git status` shows none).
 - [ ] Run the test suites (`pytest`, `npm test`) on the commit you deploy.
 

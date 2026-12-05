@@ -9,7 +9,7 @@ import { LANGUAGE_LABEL, timeAgo } from "@/lib/format";
 import type { Project } from "@/lib/types";
 import { PageHeader } from "@/components/AppShell";
 import { NewProjectDialog } from "@/components/NewProjectDialog";
-import { EmptyState, PageLoader } from "@/components/ui";
+import { EmptyState, HexIcon, PageLoader } from "@/components/ui";
 
 export default function WorkspaceIndex() {
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -31,9 +31,12 @@ export default function WorkspaceIndex() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((p) => (
-            <Link key={p.id} href={`/workspace/${p.id}`} className="card p-4 hover:border-accent/40">
-              <div className="font-medium">{p.name}</div>
-              <div className="mt-1 text-xs text-mute">{LANGUAGE_LABEL[p.language] || p.language} · {timeAgo(p.updated_at)}</div>
+            <Link key={p.id} href={`/workspace/${p.id}`} className="card card-hover group flex items-center gap-3.5 p-4">
+              <HexIcon icon={Code2} size={34} tone="neutral" className="group-hover:[&_svg]:text-accent" />
+              <div className="min-w-0">
+                <div className="truncate text-[14px] font-semibold">{p.name}</div>
+                <div className="mt-0.5 text-[12.5px] text-mute">{LANGUAGE_LABEL[p.language] || p.language} · {timeAgo(p.updated_at)}</div>
+              </div>
             </Link>
           ))}
         </div>

@@ -36,7 +36,7 @@ def normalize_path(path: str) -> str:
             raise HTTPException(400, f"Invalid file name: {s!r}")
         if s.strip() != s:
             raise HTTPException(400, "File names cannot start or end with spaces.")
-    if parts and parts[0] == ".git":
+    if any(s.lower() == ".git" for s in parts):
         raise HTTPException(400, "The .git folder cannot be edited.")
     norm = posixpath.normpath("/".join(parts))
     if norm.startswith("..") or norm.startswith("/"):

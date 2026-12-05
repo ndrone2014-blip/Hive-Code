@@ -1,4 +1,5 @@
 import os
+from app.providers.catalog import PROVIDER_NAMES
 
 import pytest
 from fastapi import HTTPException
@@ -54,7 +55,7 @@ def test_admin_stats_and_providers(admin):
     s = admin.get("/api/admin/stats").json()
     assert s["users"] >= 1
     provs = admin.get("/api/admin/providers").json()
-    assert {p["name"] for p in provs} == {"gemini", "openrouter", "groq", "ollama"}
+    assert {p["name"] for p in provs} == set(PROVIDER_NAMES)
     assert admin.patch("/api/admin/providers/groq", json={"enabled": False, "default_model": "llama-x"}).status_code == 200
     groq = next(p for p in admin.get("/api/admin/providers").json() if p["name"] == "groq")
     assert groq["enabled"] is False and groq["default_model"] == "llama-x"

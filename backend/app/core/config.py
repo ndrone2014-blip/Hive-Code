@@ -30,6 +30,14 @@ class Settings(BaseSettings):
 
     # --- Database ----------------------------------------------------------
     database_url: str = "postgresql+psycopg://hive:hive@localhost:5432/hive"
+    # Connection pool. Sync endpoints and their dependencies run in a thread pool; if that pool can
+    # hold more requests than the database pool has connections, requests holding a connection can
+    # wait forever for a free thread (and Render restarts the hung server). So the server's worker
+    # threads (db_worker_threads) are always kept below db_pool_size + db_max_overflow.
+    db_pool_size: int = 10
+    db_max_overflow: int = 30
+    db_pool_timeout: float = 15.0
+    db_worker_threads: int = 30
     auto_create_tables: bool = False  # tests / quick local runs only; production uses Alembic
 
     # --- Storage -----------------------------------------------------------
@@ -56,6 +64,21 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
+    # --- GitHub OAuth (optional: import repos, push/pull) -------------------
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    # Tests only: allow file:/// remotes so push/pull can be tested without GitHub.
+    git_allow_local_remotes: bool = False
+
+    # --- Hosting of user sites (optional) ----------------------------------
+    # Deployed static sites are always reachable at {backend}/sites/{slug}/.
+    # Set DEPLOY_BASE_DOMAIN (e.g. sites.example.com, with a wildcard DNS record pointing
+    # at this backend) to also serve them at https://{slug}.{DEPLOY_BASE_DOMAIN}.
+    deploy_base_domain: str = ""
+    # The DNS target users point their custom domains at (CNAME). Required for custom domains.
+    custom_domain_target: str = ""
+    max_deploy_mb: int = 25
+
     # --- Admin bootstrap ---------------------------------------------------
     # Comma-separated emails that become administrators when they verify / sign in.
     # This is the ONLY way to become admin besides an existing admin promoting you.
@@ -74,15 +97,34 @@ class Settings(BaseSettings):
 
     groq_api_key: str = ""
     groq_base_url: str = "https://api.groq.com/openai/v1"
-    groq_model: str = "llama-3.3-70b-versatile"
-    groq_fast_model: str = "llama-3.1-8b-instant"
+    # Groq retired the Llama 3.x models on 2026-08-16; these are its recommended replacements.
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_fast_model: str = "openai/gpt-oss-20b"
+
+    # More OpenAI-compatible providers (see app/providers/catalog.py for links and free tiers).
+    mistral_api_key: str = ""
+    mistral_model: str = ""  # empty = catalog default
+    mistral_fast_model: str = ""
+    cohere_api_key: str = ""
+    cohere_model: str = ""
+    cohere_fast_model: str = ""
+    huggingface_api_key: str = ""
+    huggingface_model: str = ""
+    huggingface_fast_model: str = ""
+    cloudflare_api_key: str = ""  # an API token with the Workers AI permission
+    cloudflare_account_id: str = ""
+    cloudflare_model: str = ""
+    cloudflare_fast_model: str = ""
 
     ollama_base_url: str = ""  # e.g. http://localhost:11434/v1 ; empty = disabled
     ollama_model: str = "qwen2.5-coder:7b"
     ollama_fast_model: str = "qwen2.5-coder:1.5b"
 
-    provider_order: str = "gemini,groq,openrouter,ollama"
+    provider_order: str = "gemini,openrouter,groq,mistral,cohere,huggingface,cloudflare,ollama"
     ai_timeout_seconds: float = 60.0
+    # A streamed answer must start within this many seconds, or the next provider is tried.
+    # Keeps the whole fallback chain well inside proxy limits (Netlify edge: 40 s to first byte).
+    ai_first_token_seconds: float = 20.0
     ai_max_retries: int = 1
 
     # --- Execution ---------------------------------------------------------
@@ -119,6 +161,10 @@ class Settings(BaseSettings):
     @property
     def google_enabled(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def github_enabled(self) -> bool:
+        return bool(self.github_client_id and self.github_client_secret)
 
     @property
     def email_enabled(self) -> bool:

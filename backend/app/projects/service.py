@@ -94,7 +94,8 @@ def _check_quota(db: Session, project: Project, user_id: uuid.UUID, added: int, 
         raise HTTPException(413, f"Files can be at most {limits['max_file_kb']} KB.")
     if project.size_bytes + added > limits["max_project_mb"] * 1024 * 1024:
         raise HTTPException(413, f"Projects can be at most {limits['max_project_mb']} MB.")
-    if usage.storage_used(db, user_id) + added > limits["storage_mb"] * 1024 * 1024:
+    # Storage counts against the project owner, also when a collaborator writes.
+    if usage.storage_used(db, project.owner_id) + added > limits["storage_mb"] * 1024 * 1024:
         raise HTTPException(413, f"Your storage limit of {limits['storage_mb']} MB is reached.")
 
 

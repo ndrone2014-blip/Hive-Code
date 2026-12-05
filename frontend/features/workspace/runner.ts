@@ -7,6 +7,10 @@ import { transform } from "sucrase";
 export type RunEvent = { stream: "stdout" | "stderr" | "system"; text: string };
 export type RunResult = { exitCode: number; timedOut: boolean; durationMs: number };
 
+/** One recorded execution step of the time-travel debugger (Python, in the browser). */
+export type TraceStep = { f: string; l: number; fn: string; e: "line" | "return" | "exception"; v: Record<string, string>; o: number; d: number; r?: string; x?: string };
+export type TraceResult = { steps: TraceStep[]; output: string; truncated: boolean; error: string | null };
+
 const JS_WORKER = `
 const files = {};
 const cache = {};
@@ -56,7 +60,7 @@ async function init() {
   pyodide = await loadPyodide({ indexURL: "__ORIGIN__/pyodide/", packageBaseUrl: "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/" });
 }
 onmessage = async (e) => {
-  const { files, entry, stdin, mode } = e.data;
+  const { files, entry, stdin, mode } = e.data;  // mode: run | test | trace
   try {
     if (!pyodide) { postMessage({ type: "out", stream: "system", text: "Loading Python (first run only)…\\n" }); await init(); }
     postMessage({ type: "ready" });
@@ -79,6 +83,63 @@ onmessage = async (e) => {
       await pyodide.runPythonAsync("import micropip\\nawait micropip.install('pytest')");
       const code = await pyodide.runPythonAsync("import os, sys, pytest\\nos.chdir('" + root + "')\\nsys.path.insert(0, '" + root + "')\\nint(pytest.main(['-q', '-p', 'no:cacheprovider']))");
       postMessage({ type: "done", code });
+      return;
+    }
+    if (mode === "trace") {
+      pyodide.globals.set("__hive_max", e.data.maxSteps || 4000);
+      await pyodide.runPythonAsync(\`
+import os, sys, runpy, json, reprlib, inspect, types
+os.chdir("\${root}")
+if "\${root}" not in sys.path: sys.path.insert(0, "\${root}")
+for _m in [m for m in list(sys.modules) if str(getattr(sys.modules[m], "__file__", "") or "").startswith("\${root}")]:
+    del sys.modules[_m]
+_R = reprlib.Repr(); _R.maxstring = 80; _R.maxother = 80; _R.maxlist = 8; _R.maxdict = 8; _R.maxlevel = 3
+_steps, _out, _depth, _err = [], [], [0], [None]
+class _Cap:
+    def __init__(self, real): self.real = real
+    def write(self, s): _out.append(s); return self.real.write(s)
+    def flush(self): return self.real.flush()
+class _Stop(Exception): pass
+def _vars(f):
+    out = {}
+    for k, v in list(f.f_locals.items())[:40]:
+        if k.startswith("__") or inspect.ismodule(v) or inspect.isfunction(v) or inspect.isclass(v) or inspect.isbuiltin(v):
+            continue
+        try: out[k] = _R.repr(v)
+        except Exception: out[k] = "<unrepresentable>"
+    return out
+def _tr(frame, event, arg):
+    fn = frame.f_code.co_filename
+    if not fn.startswith("\${root}/"): return None
+    if event == "call": _depth[0] += 1
+    if event in ("line", "return", "exception"):
+        if len(_steps) >= __hive_max:
+            sys.settrace(None); raise _Stop()
+        st = {"f": fn[len("\${root}/"):], "l": frame.f_lineno, "fn": frame.f_code.co_name, "e": event, "v": _vars(frame), "o": sum(map(len, _out)), "d": _depth[0]}
+        if event == "return": st["r"] = _R.repr(arg)
+        if event == "exception": st["x"] = arg[0].__name__ + ": " + str(arg[1])[:200]
+        _steps.append(st)
+    if event == "return": _depth[0] -= 1
+    return _tr
+_real = sys.stdout
+sys.stdout = _Cap(_real)
+_truncated = False
+try:
+    sys.settrace(_tr)
+    runpy.run_path(os.path.join("\${root}", __hive_entry), run_name="__main__")
+except _Stop:
+    _truncated = True
+except SystemExit:
+    pass
+except BaseException as _e:
+    _err[0] = type(_e).__name__ + ": " + str(_e)
+finally:
+    sys.settrace(None)
+    sys.stdout = _real
+_hive_trace = json.dumps({"steps": _steps, "output": "".join(_out), "truncated": _truncated, "error": _err[0]})
+\`);
+      postMessage({ type: "trace", json: pyodide.globals.get("_hive_trace") });
+      postMessage({ type: "done", code: 0 });
       return;
     }
     await pyodide.runPythonAsync(\`
@@ -117,7 +178,7 @@ export function runInBrowser(
   entry: string,
   files: Record<string, string>,
   onEvent: (e: RunEvent) => void,
-  opts: { stdin?: string; timeoutMs?: number; mode?: "run" | "test" } = {},
+  opts: { stdin?: string; timeoutMs?: number; mode?: "run" | "test" | "trace"; maxSteps?: number; onTrace?: (t: TraceResult) => void } = {},
 ): { promise: Promise<RunResult>; cancel: () => void } {
   const started = performance.now();
   const timeoutMs = opts.timeoutMs ?? 15000;
@@ -153,6 +214,7 @@ export function runInBrowser(
       const d = e.data;
       if (d.type === "ready") arm();
       else if (d.type === "out") onEvent({ stream: d.stream, text: d.text });
+      else if (d.type === "trace") opts.onTrace?.(JSON.parse(d.json));
       else if (d.type === "done") {
         if (!isPy) worker.terminate();
         finish({ exitCode: d.code, timedOut: false, durationMs: performance.now() - started });
@@ -181,7 +243,7 @@ export function runInBrowser(
         } else if (p.endsWith(".json")) payload[p] = c;
       }
     }
-    worker.postMessage({ files: payload, entry, stdin: opts.stdin, mode: opts.mode });
+    worker.postMessage({ files: payload, entry, stdin: opts.stdin, mode: opts.mode, maxSteps: opts.maxSteps });
   });
   return { promise, cancel: () => kill(false) };
 }

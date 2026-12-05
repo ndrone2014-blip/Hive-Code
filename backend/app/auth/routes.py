@@ -129,6 +129,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         raise HTTPException(403, "This account is suspended. Contact support.")
     limiter.reset(f"loginfail:{email}")
     ensure_new_user_setup(db, user)
+    if user.totp_enabled:
+        from app.auth.twofa import start_pending
+
+        audit(db, "auth", "login_password_ok_2fa_pending", actor_id=user.id, ip=client_ip(request))
+        return start_pending(user, response)
     create_session(db, user, request, response)
     audit(db, "auth", "login", actor_id=user.id, ip=client_ip(request))
     return {"user": user_out(db, user)}
