@@ -62,6 +62,11 @@ class User(Base):
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Public handle (unique, lowercase) and optional two-factor sign-in (TOTP, secret encrypted).
+    username: Mapped[str | None] = mapped_column(String(40), unique=True, index=True, nullable=True)
+    totp_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    recovery_codes: Mapped[list | None] = mapped_column(JSON, nullable=True)  # sha256 hashes, used ones removed
 
 
 class OAuthAccount(Base):
@@ -599,3 +604,72 @@ class CodeReview(Base):
     provider: Mapped[str | None] = mapped_column(String(30), nullable=True)
     model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = _created()
+
+
+# ------------------------------------------------------------------ master expansion
+
+
+class ApiConnection(Base):
+    """A user's own key for an API from the Hive API Hub (encrypted; never returned to the browser)."""
+
+    __tablename__ = "api_connections"
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    api_id: Mapped[str] = mapped_column(String(60), index=True)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    secret_enc: Mapped[str] = mapped_column(Text)
+    hint: Mapped[str] = mapped_column(String(40), default="")
+    env_var: Mapped[str] = mapped_column(String(60))
+    last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_test_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_test_message: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = _created()
+    assignments: Mapped[list["ApiAssignment"]] = relationship(cascade="all, delete-orphan", back_populates="connection")
+
+
+class ApiAssignment(Base):
+    """An API Hub key handed to a project as an environment variable (copied into its encrypted secrets)."""
+
+    __tablename__ = "api_assignments"
+    __table_args__ = (UniqueConstraint("connection_id", "project_id", name="uq_api_assignment"),)
+
+    id: Mapped[uuid.UUID] = _id()
+    connection_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("api_connections.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    env_var: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = _created()
+    connection: Mapped[ApiConnection] = relationship(back_populates="assignments")
+
+
+class IntegrationConnection(Base):
+    """A connected third-party service (GitHub, Netlify, Slack...). The token is encrypted server-side."""
+
+    __tablename__ = "integration_connections"
+    __table_args__ = (UniqueConstraint("user_id", "connector", name="uq_integration_user_connector"),)
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    connector: Mapped[str] = mapped_column(String(40))
+    secret_enc: Mapped[str] = mapped_column(Text)
+    hint: Mapped[str] = mapped_column(String(40), default="")
+    account_label: Mapped[str] = mapped_column(String(200), default="")
+    extra: Mapped[dict] = mapped_column(JSON, default=dict)  # non-secret settings, e.g. a Grafana URL
+    status: Mapped[str] = mapped_column(String(20), default="connected")  # connected | error
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _created()
+
+
+class ProjectMemory(Base):
+    """Facts the AI should remember about a project (decisions, conventions). Editable and deletable; never secrets."""
+
+    __tablename__ = "project_memories"
+
+    id: Mapped[uuid.UUID] = _id()
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    author_id: Mapped[uuid.UUID | None] = _user_fk(nullable=True, ondelete="SET NULL")
+    kind: Mapped[str] = mapped_column(String(20), default="note")  # decision | convention | note | todo
+    content: Mapped[str] = mapped_column(Text)
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

@@ -18,6 +18,7 @@ from app.admin.routes import router as admin_router
 from app.api.extensions import router as extensions_router
 from app.api.insights import router as insights_router
 from app.api.search import router as search_router
+from app.hub.routes import router as hub_router
 from app.deploy.routes import host_middleware_factory
 from app.deploy.routes import router as deploy_router
 from app.git.github import router as github_router
@@ -127,7 +128,7 @@ def create_app() -> FastAPI:
 
     for r in (auth_router, google_router, projects_router, ai_router, agent_router, exec_router,
               dashboard_router, drive_router, admin_router, admin_ops_router, insights_router, runtime_router,
-              git_router, github_router, backup_router, teams_router, deploy_router, search_router, extensions_router):
+              git_router, github_router, backup_router, teams_router, deploy_router, search_router, extensions_router, hub_router):
         app.include_router(r)
 
     # Deployed sites on their own hosts ({slug}.DEPLOY_BASE_DOMAIN and verified custom domains).
