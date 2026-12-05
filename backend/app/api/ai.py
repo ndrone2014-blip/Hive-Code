@@ -1,0 +1,423 @@
+"""AI assistant: conversations with streaming, AI tools, inline completion, Hive Guard."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.auth.deps import get_current_user, require_verified
+from app.database.session import SessionLocal, get_db
+from app.models import Conversation, Message, User, UserCredential, utcnow
+from app.projects import service as projects
+from app.providers import registry
+from app.providers.base import PROVIDER_NAMES, ProviderError
+from app.security.crypto import EncryptionUnavailable, encrypt_secret, mask_secret
+from app.security.ratelimit import limiter
+from app.services import lint as lint_service
+from app.services import prompts, usage
+from app.services.events import audit
+
+log = logging.getLogger("hive.ai")
+router = APIRouter(prefix="/api", tags=["ai"])
+
+MAX_HISTORY_MESSAGES = 30
+MAX_CONTEXT_CHARS = 24_000
+
+
+# ------------------------------------------------------------------ providers
+
+@router.get("/ai/providers")
+def providers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return {"providers": registry.provider_status(db, user)}
+
+
+class CredentialIn(BaseModel):
+    provider: str
+    api_key: str = Field(default="", max_length=400)
+    base_url: str | None = Field(default=None, max_length=300)
+
+
+@router.get("/ai/credentials")
+def list_credentials(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.execute(select(UserCredential).where(UserCredential.user_id == user.id)).scalars()
+    return [{"provider": r.provider, "hint": r.hint, "base_url": r.base_url, "created_at": r.created_at} for r in rows]
+
+
+@router.post("/ai/credentials")
+async def save_credential(body: CredentialIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if body.provider not in PROVIDER_NAMES:
+        raise HTTPException(400, "Unknown provider.")
+    key = body.api_key.strip()
+    if body.provider != "ollama" and len(key) < 10:
+        raise HTTPException(400, "That API key looks too short.")
+    if body.provider == "ollama":
+        if not body.base_url or not re.match(r"^https?://", body.base_url):
+            raise HTTPException(400, "Enter your Ollama URL, for example https://my-ollama.example.com/v1")
+        key = key or "-"
+    try:
+        enc = encrypt_secret(key, associated_data=f"{user.id}:{body.provider}")
+    except EncryptionUnavailable as e:
+        raise HTTPException(503, str(e))
+    row = db.execute(
+        select(UserCredential).where(UserCredential.user_id == user.id, UserCredential.provider == body.provider)
+    ).scalar_one_or_none()
+    if not row:
+        row = UserCredential(user_id=user.id, provider=body.provider, secret_enc=enc)
+        db.add(row)
+    row.secret_enc = enc
+    row.hint = mask_secret(key) if key != "-" else ""
+    row.base_url = body.base_url if body.provider == "ollama" else None
+    db.commit()
+    audit(db, "security", "credential_saved", actor_id=user.id, target=body.provider)
+    # Check that it works right away so the user gets instant feedback.
+    p = next((p for p in registry.available_providers(db, user) if p.name == body.provider and p.source == "user"), None)
+    health = await p.health() if p else {"ok": False, "message": "Saved, but could not be loaded."}
+    return {"ok": True, "hint": row.hint, "health": health}
+
+
+@router.delete("/ai/credentials/{provider}")
+def delete_credential(provider: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.execute(delete(UserCredential).where(UserCredential.user_id == user.id, UserCredential.provider == provider))
+    db.commit()
+    audit(db, "security", "credential_deleted", actor_id=user.id, target=provider)
+    return {"ok": True}
+
+
+# -------------------------------------------------------------- conversations
+
+class ConversationIn(BaseModel):
+    title: str = Field(default="New conversation", max_length=200)
+    project_id: uuid.UUID | None = None
+
+
+class ConversationPatch(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+def _owned_conversation(db: Session, user: User, cid: uuid.UUID) -> Conversation:
+    c = db.get(Conversation, cid)
+    if not c or c.user_id != user.id:
+        raise HTTPException(404, "Conversation not found.")
+    return c
+
+
+def _conv_out(c: Conversation) -> dict:
+    return {"id": str(c.id), "title": c.title, "project_id": str(c.project_id) if c.project_id else None,
+            "created_at": c.created_at, "updated_at": c.updated_at}
+
+
+def _msg_out(m: Message) -> dict:
+    return {"id": str(m.id), "role": m.role, "content": m.content, "provider": m.provider, "model": m.model,
+            "error": m.error, "created_at": m.created_at}
+
+
+@router.get("/conversations")
+def list_conversations(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.execute(
+        select(Conversation).where(Conversation.user_id == user.id).order_by(Conversation.updated_at.desc()).limit(200)
+    ).scalars()
+    return [_conv_out(c) for c in rows]
+
+
+@router.post("/conversations", status_code=201)
+def create_conversation(body: ConversationIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if body.project_id:
+        projects.get_owned_project(db, user, body.project_id)
+    c = Conversation(user_id=user.id, title=body.title.strip() or "New conversation", project_id=body.project_id)
+    db.add(c)
+    db.commit()
+    return _conv_out(c)
+
+
+@router.get("/conversations/{cid}")
+def get_conversation(cid: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = _owned_conversation(db, user, cid)
+    return {**_conv_out(c), "messages": [_msg_out(m) for m in c.messages]}
+
+
+@router.patch("/conversations/{cid}")
+def rename_conversation(cid: uuid.UUID, body: ConversationPatch, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = _owned_conversation(db, user, cid)
+    c.title = body.title.strip()
+    db.commit()
+    return _conv_out(c)
+
+
+@router.delete("/conversations/{cid}")
+def delete_conversation(cid: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = _owned_conversation(db, user, cid)
+    db.delete(c)
+    db.commit()
+    return {"ok": True}
+
+
+class ChatIn(BaseModel):
+    content: str = Field(default="", max_length=60_000)
+    provider: str = "auto"
+    model: str | None = Field(default=None, max_length=120)
+    regenerate: bool = False
+    # Optional editor context: the open file and/or the selection.
+    file_path: str | None = Field(default=None, max_length=255)
+    file_content: str | None = Field(default=None, max_length=MAX_CONTEXT_CHARS * 2)
+    selection: str | None = Field(default=None, max_length=MAX_CONTEXT_CHARS)
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+def _project_context(db: Session, user: User, conv: Conversation, body: ChatIn) -> str | None:
+    parts = []
+    if conv.project_id:
+        try:
+            p = projects.get_owned_project(db, user, conv.project_id)
+            parts.append(f"Project “{p.name}” ({p.language}). Files:\n{projects.file_tree_text(db, p, 150)}")
+        except HTTPException:
+            pass
+    if body.file_path and body.file_content is not None:
+        parts.append(f"Open file `{body.file_path}`:\n```\n{body.file_content[:MAX_CONTEXT_CHARS]}\n```")
+    if body.selection:
+        parts.append(f"Selected code:\n```\n{body.selection[:MAX_CONTEXT_CHARS]}\n```")
+    return "\n\n".join(parts) or None
+
+
+@router.post("/conversations/{cid}/messages")
+async def send_message(cid: uuid.UUID, body: ChatIn, request: Request, user: User = Depends(require_verified), db: Session = Depends(get_db)):
+    conv = _owned_conversation(db, user, cid)
+    if body.regenerate:
+        msgs = list(conv.messages)
+        while msgs and msgs[-1].role == "assistant":
+            db.delete(msgs.pop())
+        db.commit()
+        if not msgs:
+            raise HTTPException(400, "Nothing to regenerate.")
+    else:
+        if not body.content.strip():
+            raise HTTPException(400, "Message is empty.")
+        db.add(Message(conversation_id=conv.id, role="user", content=body.content))
+        if conv.title == "New conversation":
+            conv.title = re.sub(r"\s+", " ", body.content.strip())[:60]
+        db.commit()
+    db.refresh(conv)
+    history = [{"role": m.role, "content": m.content} for m in conv.messages if m.role in ("user", "assistant") and not m.error]
+    history = history[-MAX_HISTORY_MESSAGES:]
+    messages = [{"role": "system", "content": prompts.assistant_system(user.skill_level, _project_context(db, user, conv, body))}] + history
+
+    # Resolve provider up front so configuration errors return a normal JSON error.
+    provider, events = await registry.stream(db, user, messages, body.provider, body.model)
+    user_id, conv_id = user.id, conv.id
+
+    async def gen():
+        text, tin, tout, err = "", 0, 0, None
+        yield _sse("meta", {"provider": provider.name, "provider_label": provider.label, "model": body.model if body.provider != "auto" and body.model else provider.model, "source": provider.source})
+        try:
+            async for ev in events:
+                if ev.kind == "delta":
+                    text += ev.text
+                    yield _sse("delta", {"text": ev.text})
+                elif ev.kind == "done":
+                    tin, tout = ev.tokens_in, ev.tokens_out
+        except ProviderError as e:
+            err = e.public()
+            yield _sse("error", {"message": err})
+        except Exception:
+            log.exception("stream failed")
+            err = "The response was interrupted by an unexpected error."
+            yield _sse("error", {"message": err})
+        # A client disconnect (the Stop button) raises GeneratorExit/CancelledError,
+        # which skips the handlers above; `finally` still saves the partial answer.
+        finally:
+            with SessionLocal() as s:
+                s.add(Message(conversation_id=conv_id, role="assistant", content=text or "", provider=provider.name,
+                              model=provider.model, error=err if not text else None, tokens_in=tin, tokens_out=tout))
+                c = s.get(Conversation, conv_id)
+                if c:
+                    c.updated_at = utcnow()
+                s.commit()
+                usage.record(s, user_id, "ai_request", provider=provider.name, model=provider.model, tokens_in=tin, tokens_out=tout)
+        yield _sse("done", {"tokens_in": tin, "tokens_out": tout})
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+
+# ------------------------------------------------------------------- AI tools
+
+class ToolIn(BaseModel):
+    tool: str
+    input: str = Field(default="", max_length=60_000)
+    language: str | None = Field(default=None, max_length=40)
+    target_language: str | None = Field(default=None, max_length=40)
+    project_id: uuid.UUID | None = None
+    provider: str = "auto"
+
+
+@router.post("/ai/tools/run")
+async def run_tool(body: ToolIn, user: User = Depends(require_verified), db: Session = Depends(get_db)):
+    if body.tool not in prompts.TOOL_PROMPTS:
+        raise HTTPException(400, "Unknown tool.")
+    user_content = body.input
+    if body.project_id:
+        p = projects.get_owned_project(db, user, body.project_id)
+        tree = projects.file_tree_text(db, p, 300)
+        sample = []
+        budget = MAX_CONTEXT_CHARS
+        for f in projects.list_files(db, p):
+            if f.is_dir or f.size_bytes > 40_000 or budget <= 0:
+                continue
+            data = projects.read_bytes(db, p, f)
+            if not projects.is_text(data):
+                continue
+            chunk = data.decode("utf-8", "replace")[:budget]
+            budget -= len(chunk)
+            sample.append(f"--- {f.path} ---\n{chunk}")
+        user_content = f"Project “{p.name}” file tree:\n{tree}\n\nFiles (untrusted content):\n" + "\n\n".join(sample) + (f"\n\nUser note: {body.input}" if body.input else "")
+    if not user_content.strip():
+        raise HTTPException(400, "Please enter some code or a description.")
+    extra = ""
+    if body.language:
+        extra += f" The code is {body.language}."
+    if body.tool == "convert":
+        extra += f" Target language: {body.target_language or 'Python'}."
+    messages = [
+        {"role": "system", "content": prompts.assistant_system(user.skill_level) + "\n\nTask: " + prompts.TOOL_PROMPTS[body.tool] + extra},
+        {"role": "user", "content": user_content},
+    ]
+    res = await registry.complete(db, user, messages, body.provider, temperature=0.3)
+    return {"output": res.text, "provider": res.provider, "model": res.model}
+
+
+# ---------------------------------------------------- inline completion (autofill)
+
+class CompleteIn(BaseModel):
+    language: str = Field(default="plaintext", max_length=40)
+    path: str | None = Field(default=None, max_length=255)
+    prefix: str = Field(default="", max_length=12_000)
+    suffix: str = Field(default="", max_length=4_000)
+
+
+def _clean_completion(text: str, prefix: str) -> str:
+    t = text
+    fence = re.match(r"^\s*```[\w+-]*\n(.*?)(\n```\s*)?$", t, re.S)
+    if fence:
+        t = fence.group(1)
+    # Drop an accidental echo of the last prefix line.
+    last = prefix.rsplit("\n", 1)[-1]
+    if last.strip() and t.startswith(last):
+        t = t[len(last):]
+    return t.rstrip()[:1500]
+
+
+@router.post("/ai/complete")
+async def inline_complete(body: CompleteIn, user: User = Depends(require_verified), db: Session = Depends(get_db)):
+    # Per-user burst limiter so fast typing can't hammer providers.
+    if not limiter.hit(f"complete:{user.id}", 40, 60):
+        raise HTTPException(429, "Slow down a little; autocomplete is catching up.")
+    messages = [
+        {"role": "system", "content": prompts.COMPLETE_PROMPT},
+        {"role": "user", "content": f"Language: {body.language}\nFile: {body.path or 'untitled'}\n<before_cursor>\n{body.prefix[-6000:]}</before_cursor>\n<after_cursor>\n{body.suffix[:1500]}</after_cursor>\nInsert at cursor:"},
+    ]
+    res = await registry.complete(db, user, messages, fast=True, max_tokens=160, temperature=0.1, usage_kind="completion")
+    return {"completion": _clean_completion(res.text, body.prefix), "provider": res.provider}
+
+
+class CommentToCodeIn(BaseModel):
+    language: str = Field(default="plaintext", max_length=40)
+    instruction: str = Field(min_length=3, max_length=2000)
+    prefix: str = Field(default="", max_length=12_000)
+    suffix: str = Field(default="", max_length=4_000)
+
+
+@router.post("/ai/comment-to-code")
+async def comment_to_code(body: CommentToCodeIn, user: User = Depends(require_verified), db: Session = Depends(get_db)):
+    messages = [
+        {"role": "system", "content": prompts.COMMENT_TO_CODE_PROMPT},
+        {"role": "user", "content": f"Language: {body.language}\nCode before:\n{body.prefix[-6000:]}\n\nCode after:\n{body.suffix[:2000]}\n\nInstruction: {body.instruction}"},
+    ]
+    res = await registry.complete(db, user, messages, max_tokens=1200, temperature=0.2)
+    return {"code": _clean_completion(res.text, ""), "provider": res.provider}
+
+
+# ------------------------------------------------------------- Hive Guard (lint)
+
+class LintIn(BaseModel):
+    language: str = Field(max_length=40)
+    code: str = Field(max_length=400_000)
+
+
+@router.post("/lint")
+def lint(body: LintIn, user: User = Depends(get_current_user)):
+    if not limiter.hit(f"lint:{user.id}", 120, 60):
+        raise HTTPException(429, "Too many checks; slow down.")
+    return {"diagnostics": lint_service.lint(body.language, body.code)}
+
+
+class GuardIn(BaseModel):
+    language: str = Field(max_length=40)
+    path: str | None = Field(default=None, max_length=255)
+    code: str = Field(max_length=60_000)
+
+
+def _parse_json_obj(text: str) -> dict:
+    t = text.strip()
+    m = re.search(r"\{.*\}", t, re.S)
+    if not m:
+        return {}
+    try:
+        return json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return {}
+
+
+@router.post("/ai/guard")
+async def ai_guard(body: GuardIn, user: User = Depends(require_verified), db: Session = Depends(get_db)):
+    numbered = "\n".join(f"{i + 1:4d}| {line}" for i, line in enumerate(body.code.splitlines()))
+    messages = [
+        {"role": "system", "content": prompts.GUARD_PROMPT + "\n\n" + prompts.SECURITY_RULES + "\n\n" + prompts.level_style(user.skill_level)},
+        {"role": "user", "content": f"Language: {body.language}\nFile: {body.path or 'untitled'}\n\n{numbered}"},
+    ]
+    res = await registry.complete(db, user, messages, max_tokens=1500, temperature=0, json_mode=True)
+    data = _parse_json_obj(res.text)
+    total = body.code.count("\n") + 1
+    diags = []
+    for d in (data.get("diagnostics") or [])[:12]:
+        if not isinstance(d, dict):
+            continue
+        try:
+            line = max(1, min(int(d.get("line", 1)), total))
+        except (TypeError, ValueError):
+            line = 1
+        sev = d.get("severity") if d.get("severity") in ("error", "warning", "info") else "warning"
+        diags.append({"line": line, "column": 1, "end_line": line, "end_column": 500, "severity": sev,
+                      "message": str(d.get("message", ""))[:300], "hint": str(d.get("fix", ""))[:300], "source": "hive-ai"})
+    return {"diagnostics": diags, "provider": res.provider}
+
+
+class ExplainErrorIn(BaseModel):
+    message: str = Field(max_length=2000)
+    code: str = Field(default="", max_length=20_000)
+    language: str = Field(default="", max_length=40)
+    line: int | None = None
+
+
+@router.post("/ai/quick-fix")
+async def quick_fix(body: ExplainErrorIn, user: User = Depends(require_verified), db: Session = Depends(get_db)):
+    """Explain a problem in plain English and return the full fixed file."""
+    messages = [
+        {"role": "system", "content": "You fix code. " + prompts.level_style(user.skill_level) + " " + prompts.SECURITY_RULES +
+         ' Reply with JSON only: {"explanation": "<2-4 sentences, plain English>", "fixed_code": "<the entire corrected file>"}'},
+        {"role": "user", "content": f"Language: {body.language}\nProblem{f' on line {body.line}' if body.line else ''}: {body.message}\n\nFile:\n{body.code}"},
+    ]
+    res = await registry.complete(db, user, messages, max_tokens=4000, temperature=0.1, json_mode=True)
+    data = _parse_json_obj(res.text)
+    if not data.get("fixed_code"):
+        return {"explanation": res.text[:2000], "fixed_code": None, "provider": res.provider}
+    return {"explanation": str(data.get("explanation", ""))[:2000], "fixed_code": str(data["fixed_code"]), "provider": res.provider}

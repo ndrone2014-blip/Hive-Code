@@ -1,0 +1,121 @@
+"""Central, environment-based configuration.
+
+Every secret comes from the environment (or a .env file). Nothing is hardcoded.
+"""
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # --- General -----------------------------------------------------------
+    app_name: str = "Hive Code"
+    environment: str = Field("development", description="development | production | test")
+    debug: bool = False
+    frontend_url: str = "http://localhost:3000"
+    # Public URL of this backend, used for building WebSocket URLs in docs/logs.
+    backend_public_url: str = "http://localhost:8000"
+    cors_origins: str = "http://localhost:3000"
+
+    # --- Secrets -----------------------------------------------------------
+    # Used to sign short-lived tickets/states. Must be long and random in production.
+    secret_key: str = "dev-only-change-me-dev-only-change-me"
+    # 32-byte urlsafe base64 key for AES-GCM encryption of stored credentials.
+    # Generate with: python -c "import os,base64;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
+    encryption_key: str = ""
+
+    # --- Database ----------------------------------------------------------
+    database_url: str = "postgresql+psycopg://hive:hive@localhost:5432/hive"
+    auto_create_tables: bool = False  # tests / quick local runs only; production uses Alembic
+
+    # --- Storage -----------------------------------------------------------
+    # "local" stores files on disk under storage_dir. "database" stores blobs in a
+    # dedicated table (use this on hosts with an ephemeral disk such as Render free).
+    storage_backend: str = "local"
+    storage_dir: str = "./data/storage"
+
+    # --- Sessions / cookies -----------------------------------------------
+    session_cookie_name: str = "hive_session"
+    csrf_cookie_name: str = "hive_csrf"
+    session_days: int = 14
+    cookie_secure: bool = False  # set true in production (HTTPS)
+
+    # --- Email -------------------------------------------------------------
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "Hive Code <no-reply@example.com>"
+    email_verification_required: bool = True
+
+    # --- Google OAuth -----------------------------------------------------
+    google_client_id: str = ""
+    google_client_secret: str = ""
+
+    # --- Admin bootstrap ---------------------------------------------------
+    # Comma-separated emails that become administrators when they verify / sign in.
+    # This is the ONLY way to become admin besides an existing admin promoting you.
+    admin_emails: str = ""
+
+    # --- AI providers (platform-managed credentials) ----------------------
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    gemini_model: str = "gemini-flash-latest"
+    gemini_fast_model: str = "gemini-flash-lite-latest"
+
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_model: str = "openrouter/free"
+    openrouter_fast_model: str = "openrouter/free"
+
+    groq_api_key: str = ""
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_model: str = "llama-3.3-70b-versatile"
+    groq_fast_model: str = "llama-3.1-8b-instant"
+
+    ollama_base_url: str = ""  # e.g. http://localhost:11434/v1 ; empty = disabled
+    ollama_model: str = "qwen2.5-coder:7b"
+    ollama_fast_model: str = "qwen2.5-coder:1.5b"
+
+    provider_order: str = "gemini,groq,openrouter,ollama"
+    ai_timeout_seconds: float = 60.0
+    ai_max_retries: int = 1
+
+    # --- Execution ---------------------------------------------------------
+    execution_runner_url: str = ""  # e.g. http://runner:9000 ; empty = server execution disabled
+    execution_runner_token: str = ""
+    execution_timeout_seconds: int = 20
+
+    # --- Rate limiting -----------------------------------------------------
+    auth_rate_limit_per_minute: int = 20
+    login_failures_before_lock: int = 5
+    login_lock_minutes: int = 15
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.smtp_host)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
